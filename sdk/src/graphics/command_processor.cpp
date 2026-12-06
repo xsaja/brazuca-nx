@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
@@ -79,6 +80,9 @@ REXCVAR_DEFINE_BOOL(async_shader_compilation, true, "GPU",
                     "threads. This reduces stutter but may cause brief visual artifacts while "
                     "pipelines are being prepared.")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_BOOL(gpu_log_swap_rate, false, "GPU",
+                    "wc14-nx: log the game's swaps per second (its frame rate) every 5 seconds");
 
 namespace rex::graphics {
 
@@ -1036,6 +1040,20 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
   reader->AdvanceRead((count - 4) * sizeof(uint32_t));
 
   IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+
+  // wc14-nx (2026-12-06): gpu_log_swap_rate: the game's frames per second (its swaps), one line every 5 s.
+  if (REXCVAR_GET(gpu_log_swap_rate)) {
+    static auto window_start = std::chrono::steady_clock::now();
+    static uint32_t window_swaps = 0;
+    ++window_swaps;
+    auto now = std::chrono::steady_clock::now();
+    double seconds = std::chrono::duration<double>(now - window_start).count();
+    if (seconds >= 5.0) {
+      REXGPU_INFO("[fps] {:.1f} swaps per second over {:.1f} s", window_swaps / seconds, seconds);
+      window_start = now;
+      window_swaps = 0;
+    }
+  }
 
   ++counter_;
   return true;

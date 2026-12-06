@@ -281,6 +281,22 @@ differently from one visit to the next. All the large text samples one font atla
 - Checked twice with the country-cycling script (glyphfix3, glyphfix4): every name whole, where glyph2 and glyph3
   lost letters every time.
 
+## In the match: controls, frame rate, the commentary's reads
+
+2026-12-06.
+- X/Y "not working": the profile's control method is TWO BUTTON (side select), where the game uses A and B only.
+  LT/RT there switches it to CLASSIC (checked, run xy3). A game setting, not the port.
+- Frame rate (gpu_log_swap_rate, the game's swaps per second every 5 s), a match on the PC (GTX 1080 Ti):
+  FSI 55-58, fbo 49-57. FSI costs nothing here. The SDL output had no silence from missing frames.
+- The commentary: every file read of the game goes through one guest thread (t2440 in the user's session), the
+  speech bank eng_us_2.big (593 MB, 6 KB reads at scattered offsets) interleaved with the data*.big streaming;
+  reads of 10-200 ms (median 18) from the game folder's disk (S:, a 4 TB HDD). The Xbox 360 read slower media,
+  so the disk alone does not explain it. The reads are not overlapped: pgr3_io_async_min_kb=4 took 1 read of a
+  match. Open: whether the speech reads wait behind the data reads longer than on the console, or the XMA
+  decoding of the speech falls behind.
+- One crash in a run toward side select (xy1, once in ~20 runs): a virtual call with a null slot (lr 836CE5AC,
+  sub_836CE548 releasing an object through the allocator at 0x831568F4): an object already destroyed.
+
 ## Next
 
 1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs
