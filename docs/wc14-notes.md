@@ -93,14 +93,44 @@ Left in place, to deal with at their step:
   function on r3 / r4 with a pointer in data at 0x82008400: kept.
 - **switch_check** (`--code 82350000:83BA11A8 --gen app/generated`): truncated 0, wrong targets 0, missed 0; 14 with
   no bound in the code, 5 with extra cases never taken, 2 odd shapes generated as indirect calls.
-- Host shader tools: SPIRV-Cross from KhronosGroup's repository (`S:\Proyectosenut-ultimate\SPIRV-Cross`, commit
+- Host shader tools: SPIRV-Cross from KhronosGroup's repository (`S:\Proyectos
+enut-ultimate\SPIRV-Cross`, commit
   41c2648; the base's script expected UnleashedRecomp-NX's MoltenVK copy) and the base's uam, built by
   tools/deko3d_build_tools.sh into out/deko3d_tools.
 
+## The first builds (2026-12-06)
+
+What the base's tree lacks on a fresh machine, and where it came from here (all git-ignored or outside the repo):
+
+- **XenosRecomp's `dxc-bin`** (`app/thirdparty/reblue-XenosRecomp/thirdparty/dxc-bin/bin/x64`, `lib/x64`): the
+  `.gitignore` keeps the binaries out. The Windows SDK's DXC (10.0.26100) has no SPIR-V code generation ("SPIR-V CodeGen
+  not available"), which Renut's host shaders need, so `dxc.exe`, `dxcompiler.dll` and `dxcompiler.lib` are the Vulkan
+  SDK's (`C:\VulkanSDK\1.4.363.0`, DXC 1.9.0.5512) and `dxil.dll` the Windows SDK's.
+- **`app/tools/dump_shaders.py`**, which gpu.cmake runs when `out/renut_shader_dump` does not exist, is not in the base.
+  `python tools/renut_shader_dump.py --image out/renut_image.bin --out out/renut_shader_dump` first (building.md
+  section 3), then a configure (`cmake app\out\pc`), and the rule is not made.
+- **glslangValidator**: `tools\build_glslang.bat` (from the SDK's glslang) into out/glslang.
+- **SPIRV-Cross and uam** for the deko3d shader chain: above.
+
+Results:
+
+- **No shader in `default.xex`**: tools/renut_shader_dump.py finds 0 containers. This game's shaders are in its data
+  (`data*.bin`'s EA BIG4 archives, `BIG4` magic; the 3-byte container magic finds hits in the .vp6 movies as often as in
+  the archives, so they say nothing). Reading them out of the archives is the shader step's work; the PC runs' captures
+  (renut_shader_capture_dir) are the other way in, once Renut's hooks are bound.
+- **PC build** (`RENUT=ON`, `tools\build_pc.bat`): `app/out/pc/renut.exe`, 217 MB. The build regenerates and runs
+  post_codegen itself when the generator relinks (about 50 minutes of a 60-minute first build).
+- **Switch shader package**: `tools/deko3d_shader_package.py` refuses an empty set, so switch_shaders.ps1 stops there;
+  `python tools/renut_switch_shader_cache.py --pc app/out/pc` alone makes the `shader_cache_switch.cpp` the NRO needs.
+  The NRO is built without a GLSL package (CMake warns: no game shaders on deko3d).
+- **First NRO** (`tools\build_switch.bat`, 32 minutes): `app/out/switch/renut.nro`, 139 MB; NACP title `wc14-nx`, author
+  xsaja, version 0.0.1. Not run anywhere yet. With Renut's hooks unregistered and no game shader it cannot draw the
+  game: it is the build chain proven end to end, not a playable build.
+
 ## Next
 
-1. Code generation: `tools/codegen.ps1`, then `python tools/post_codegen.py` in full (docs/building.md section 2); the
-   generator's first stops into config/renut_funcs.toml with their evidence; setjmp / longjmp by shape;
-   `python tools/built_ptr_scan.py`.
-2. The PC build on the emulated GPU to the menus, then gameplay.
-3. Renut's Direct3D at this game's addresses (XDK 2.0.21250).
+1. The first PC run (`tools/run_pc.ps1`, its game path now this game's): what stops it (imports, kernel calls, the file
+   system, the two DLL modules in `dlc/`), on the SDK's emulated GPU (`RENUT=OFF` build, or Renut's renderer off).
+2. Renut's Direct3D at this game's addresses (XDK 2.0.21250): the state tables, the device layout, the hook map.
+3. The game's shaders out of its BIG4 archives (or the PC runs' captures), then the GLSL package for the NRO.
+4. The register-diet audits, CG-13's census, the calling-convention census.
