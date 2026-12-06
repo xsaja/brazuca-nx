@@ -127,10 +127,24 @@ Results:
   xsaja, version 0.0.1. Not run anywhere yet. With Renut's hooks unregistered and no game shader it cannot draw the
   game: it is the build chain proven end to end, not a playable build.
 
+## The first PC run (2026-12-06)
+
+`tools/run_pc.ps1 -Seconds 90 -Name boot1 -Visible` (log in `out/pc_runs/boot1/`, not committed). Renut's D3D12
+renderer starts on the host GPU, the game folder mounts as the disc (243 entries), the function table covers
+82350000-83BA11A8, and the game runs about 15 s: two XeKeys stubs, a dozen guest threads, optional debug .ini files it
+looks for and does not find (`d:\memoryfw.ini`, `d:\loose_files_first`, `d:\career.ini` and others: normal), the
+data0.big/data0.bh reads, the Vd* ring-buffer calls ignored (no emulated GPU with Renut). Then it loads
+`d:\dlc\dlc_powdll\dlc\powdll\powdllzf.xex.dll`, which has no recompiled code ("LoadUserModule: no recompiled code
+registered"), and its first call into it (0x89721A58, from lr 0x824009CC in default.xex) is fatal. The renderer
+warning that names "title update 3" is the base's Katamari text; Renut's renderer is used either way.
+
+So the two DLL modules come first: the base takes a second XEX as a codegen `[[modules]]` entry (the manifest's
+guest_path; DmC's NTJobCode.xex is the precedent, linked into the NRO by core/static_module_registry.h).
+
 ## Next
 
-1. The first PC run (`tools/run_pc.ps1`, its game path now this game's): what stops it (imports, kernel calls, the file
-   system, the two DLL modules in `dlc/`), on the SDK's emulated GPU (`RENUT=OFF` build, or Renut's renderer off).
+1. Code generation for the two DLL modules (`powdllzf.xex.dll`, `FootballCompEngzf.xex.dll`) as `[[modules]]`
+   entries, then the next PC run.
 2. Renut's Direct3D at this game's addresses (XDK 2.0.21250): the state tables, the device layout, the hook map.
 3. The game's shaders out of its BIG4 archives (or the PC runs' captures), then the GLSL package for the NRO.
 4. The register-diet audits, CG-13's census, the calling-convention census.
