@@ -178,6 +178,17 @@ without a fault, the language screen (captured at 20 s), then the intro movies w
 60 s, players at 100 s). The only frequent warning is the emulated GPU's "Texture fetch constant ... has invalid type"
 (about 13 500 in 120 s; Xenia's gpu_allow_invalid_fetch_constants). Renut's renderer still draws nothing: its hooks.
 
+## The powdll pointer functions: through the menus to kit select (2026-12-06)
+
+With the 17 functions tools/dll_pointer_scan.py found in powdllzf (0x89798E40 among them), run vk6input (emulated GPU
+over Vulkan, the same input_script as vk5input) went 150 s without a fault: the autosave notice (50 s), side select
+(80 s), country select, Brazil v Argentina (110 s), and kit select with both player models (140 s). Open on that last
+screen: the shirts draw black (the kits' texture, likely; the "Texture fetch constant ... invalid type" warnings and
+four vkCreateGraphicsPipelines failures, result -13, are the leads), and the text over the 3D scene is dim. Also logged
+once: ResolvePath(Update:\) failed, device not found.
+
+The build before it (out/build_pc_dll2.log): one codegen run, one post_codegen pass, 852 of 852 files unchanged.
+
 ## Next
 
 1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs
