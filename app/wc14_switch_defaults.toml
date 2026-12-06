@@ -6,6 +6,11 @@
 gpu_plugin = ""
 masseffect_renderer_native = false
 gpu_allow_invalid_fetch_constants = true
+# wc14-nx (2026-12-06): the kits are composited on the GPU into a 1024x1024 k_8_8_8_8 target and read by the CPU
+# (black shirts without readback). Immediate readback of that resolve only: "fast"/"some" give the second team the
+# first one's kit, and reading back every resolve washes the 3D scene out (docs/wc14-notes.md).
+readback_resolve = "full"
+readback_resolve_filter = "k_8_8_8_8:0x400000"
 readback_memexport = false
 readback_memexport_fast = false
 disable_msaa = false
