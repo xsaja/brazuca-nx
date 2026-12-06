@@ -189,6 +189,30 @@ once: ResolvePath(Update:\) failed, device not found.
 
 The build before it (out/build_pc_dll2.log): one codegen run, one post_codegen pass, 852 of 852 files unchanged.
 
+## The SPIR-V translator's mixed-up variables: the 3D scene in colour (2026-12-06)
+
+Every 3D scene came out under a uniform beige veil (the pitch, the players, the hills of the dribbling skill game the
+game plays while the match loads), and four pipelines were refused (vkCreateGraphicsPipelines result -13). With the
+Vulkan SDK's validation layer (`VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`, `--vulkan_log_debug_messages=true`,
+run vk9valid) the cause: VUID-VkShaderModuleCreateInfo-pCode-08737, "OpStore ... type does not match" on
+xe_var_vfetch_bound. In sdk/src/graphics/pipeline/shader/spirv_translator.cpp the declarations of var_main_vfetch_bound_
+(int) and var_main_tfetch_lod_ (float) were interleaved, so both named the int variable and texture fetches with a LOD
+stored a float into it. Fixed by declaring them apart. The translator is in rexgpu-xenos.dll, not in the code
+generator: the build took 102 s and did not run codegen.
+
+Run vk10spirv (the same as vk8fetch below, with validation on): 0 refused pipelines, 0 validation errors, the pitch green
+and textured, the match HUD, the skill games (dribbling, advanced shooting) between which the match loads.
+
+`--gpu_allow_invalid_fetch_constants=true` (run vk8fetch) silences the ~13 500 "Texture fetch constant ... invalid type"
+warnings (fetch constant word 0 0x8A06D800: type bits 0) with no other visible change.
+
+The denser input_script (A at 15 s, then START and A by turns every 4 s up to 100 s, then A every 8 s up to 170 s)
+reaches the skill games regardless of how long the movies take; the fixed one of vk6input missed the title screen once.
+
+Open: the shirts draw black (kit select and on the pitch), the shorts, boots and faces are right. The game likely
+builds the shirt texture at run time (base, colours, crest, number), so a render-to-texture or resolve path of the
+emulated GPU is the lead, maybe the textures behind the type-0 fetch constants.
+
 ## Next
 
 1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs

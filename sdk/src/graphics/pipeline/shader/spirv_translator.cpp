@@ -499,10 +499,13 @@ void SpirvShaderTranslator::StartTranslation() {
     var_main_vfetch_address_ =
         builder_->createVariable(spv::NoPrecision, spv::StorageClassFunction, type_int_,
                                  "xe_var_vfetch_address", const_int_0_);
-    var_main_tfetch_lod_ =
+    // wc14-nx (2026-12-06): the two declarations were interleaved ("tfetch_lod_ = vfetch_bound_ = <int variable>;"
+    // and the float variable left as a statement of its own), so the texture LOD was stored into the int
+    // xe_var_vfetch_bound: invalid SPIR-V (spirv-val: OpStore type mismatch), the pipeline refused (result -13).
     var_main_vfetch_bound_ =
         builder_->createVariable(spv::NoPrecision, spv::StorageClassFunction, type_int_,
                                  "xe_var_vfetch_bound", const_int_0_);
+    var_main_tfetch_lod_ =
         builder_->createVariable(spv::NoPrecision, spv::StorageClassFunction, type_float_,
                                  "xe_var_tfetch_lod", const_float_0_);
     var_main_tfetch_gradients_h_ =
