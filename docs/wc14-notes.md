@@ -67,6 +67,36 @@ Left in place, to deal with at their step:
 - `dlc_install.cpp`'s Katamari pack list only applies to Katamari's title ID.
 - The tools' comments and option names that still say katamari (`KATAMARI_RENUT_HOOKS`, `tools/*.ps1` headers).
 
+## Code generation (2026-12-05)
+
+- Host tools on this PC: VS 18 Community (MSVC 14.51), devkitPro's MSYS2 clang 23, Python 3.14 (py launcher).
+  tools/pc_env.bat, tools/build_host.bat (now configures `sdk/out/win-amd64` itself), tools/build_switch.bat and
+  tools/switch_shaders.ps1 find them instead of the base author's fixed paths. vcvars64 warns that vswhere.exe is
+  missing from the VS Installer folder; harmless.
+- The generator (`sdk/out/win-amd64/rexglue.exe`) built in about 10 minutes. A code generation takes about 50 s; a full
+  `post_codegen.py` about 50 minutes (114,000 functions, about ten times Pac-Man's).
+- Image `0x82000000 + 0x1E40000`; code range `0x82350000-0x83BA11A8`; 79,611 `.pdata` functions, about 114,000 after
+  discovery.
+- **First run**: nine "target not in any function", each a function start after a terminator reached only by a tail
+  jump (thunks and the ends of jump-table rows): declared in config/renut_funcs.toml with their listings.
+- **Second run**: "Unresolved b target 0x83158E68" (three branches): the shared case body of the dispatcher
+  sub_83158DB8, which its siblings also jump to. Declared a function and sub_83158DB8 ends before it.
+- **setjmp / longjmp** by shape: setjmp `0x839E5AC0`, longjmp `0x839E72B0` (app/renut_config.toml).
+- **built_ptr_scan**: 60 hits; 58 registered in app/overrides.toml (37 MSVC vcall thunks, 21 small callbacks), two not
+  (a constant built with `ori`, a false hit).
+- **pointer_fixpoint**: 259 accepted, fixpoint in pass 2. (Its first run rejected all 314 as "no code": the generated
+  tree did not have the 58 above yet, so its scratch overrides.toml named them twice and the scratch generator refused
+  it. Run a code generation after editing overrides.toml, before the sweeps.)
+- **gap_sweep**: 537 accepted (28 no code, 48 beyond their gap, 1 fragment), fixpoint in pass 2.
+- **override_labels_check.py** (with `--code 82350000:83BA11A8`: its default range is Pac-Man's): 1 of 854 flagged,
+  0x82365E40 (FALL: after `bl 0x8235E3D0`, the end of the game's start-up code, which does not return); a vcall-like
+  function on r3 / r4 with a pointer in data at 0x82008400: kept.
+- **switch_check** (`--code 82350000:83BA11A8 --gen app/generated`): truncated 0, wrong targets 0, missed 0; 14 with
+  no bound in the code, 5 with extra cases never taken, 2 odd shapes generated as indirect calls.
+- Host shader tools: SPIRV-Cross from KhronosGroup's repository (`S:\Proyectosenut-ultimate\SPIRV-Cross`, commit
+  41c2648; the base's script expected UnleashedRecomp-NX's MoltenVK copy) and the base's uam, built by
+  tools/deko3d_build_tools.sh into out/deko3d_tools.
+
 ## Next
 
 1. Code generation: `tools/codegen.ps1`, then `python tools/post_codegen.py` in full (docs/building.md section 2); the

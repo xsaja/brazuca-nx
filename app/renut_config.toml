@@ -40,10 +40,12 @@ non_volatile_as_local = false
 elide_lr_stores = false
 non_argument_as_local = false
 
-# setjmp / longjmp: found by shape after the first code generation (peggle2-nx's method, tools/ppc_dis.py: setjmp
-# saves f14-f31 then r13-r31 into the buffer at r3, `stfd f14,0(r3)`; longjmp reloads them, `lfd f14,0(r7)`).
-# setjmp_address = 0x
-# longjmp_address = 0x
+# setjmp / longjmp (2026-12-05, by shape: peggle2-nx's method, tools/ppc_dis.py on out/renut_image.bin; the only
+# `stfd f14,0(r3)` and the only `lfd f14,0(r7)` in the image). setjmp 0x839E5AC0: the hook word check (`lis r4,0x83D9;
+# lwz r0,-5184(r4); bnectr`), `mflr r0; mfcr`, then f14-f31 into the buffer at r3. longjmp 0x839E72B0: `mflr r0;
+# stwu r1,-80(r1)`, ... `mr r7,r3`, then f14 ... reloaded from 0(r7) at 0x839E72EC. Katamari's had the same shape.
+setjmp_address = 0x839E5AC0
+longjmp_address = 0x839E72B0
 
 project_name = "renut"
 file_path = "assets/default.xex"
