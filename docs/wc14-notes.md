@@ -170,8 +170,8 @@ The fault at 0x82388474 came from cache: having no device: the SDK leaves it unm
 this game needs `cache:\replay0.bin`. `wc14_cache_drive` (app/src/wc14_cache_drive.cpp, on by default) mounts
 `<user_data_root>/cache_drive` as cache: from OnPostSetup, before the game starts. It is in the app, not in the SDK's
 runtime.cpp: an SDK change relinks the code generator, and the build then re-runs codegen and post_codegen (an hour);
-the app change built in 28 s. The game makes replay0.bin 1 GB (sparse on NTFS? to be checked; on the Switch's SD it
-would be a real gigabyte).
+the app change built in 28 s. The game makes replay0.bin 1 GB, a real gigabyte (not sparse on NTFS; on the Switch's SD it
+would be one too).
 
 Run vk4cache (emulated GPU over Vulkan, `--banjo_renderer=emulated --gpu_plugin=xenos --gpu_backend=vulkan`): 120 s
 without a fault, the language screen (captured at 20 s), then the intro movies with "Press START to Skip" (stadium at
