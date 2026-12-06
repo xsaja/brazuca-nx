@@ -141,10 +141,33 @@ warning that names "title update 3" is the base's Katamari text; Renut's rendere
 So the two DLL modules come first: the base takes a second XEX as a codegen `[[modules]]` entry (the manifest's
 guest_path; DmC's NTJobCode.xex is the precedent, linked into the NRO by core/static_module_registry.h).
 
+## The DLL modules and the Vulkan runs (2026-12-06)
+
+- **Codegen of the two DLLs**: `[[modules]]` entries in app/renut_manifest.toml, each with its own config
+  (app/config/dll_powdll.toml, app/config/dll_footballcompeng.toml: the main config's audit-free keys, register-diet
+  keys off, no setjmp/longjmp) and its own folder (app/generated_powdll, app/generated_footballcompeng). powdllzf loads
+  at 0x89700000 (+0x170000, code 89720000-897B52D0, 3606 functions), FootballCompEngzf at 0x88000000 (+0x140000).
+  Each had one unresolved `b`: the same CRT byte/word copy in both (0x89724048 and 0x880646D8), whose unaligned loop
+  branches back to a shared tail the analysis had left outside; an explicit end fixes it. The whole codegen takes
+  about 50 s (each module about 45 s). The manifest is an input of every module's stamp, so changing it regenerates
+  default.xex too: post_codegen in full again (48 min), then the PC build (58 min).
+- **post_codegen runs on default.xex only**: the DLLs are built from the generator's output as it is (correct, without
+  the optimising passes). The PC build makes them `renut_powdllzf_xex.dll` and `renut_FootballCompEngzf_xex.dll` next
+  to renut.exe. The Switch needs them registered as static modules (core/static_module_registry.h,
+  RexSwitchRegisterStaticModule), not done yet.
+- **Vulkan**: `--renut_gpu_backend=vulkan` (Renut's renderer, "Renderer: Vulkan on NVIDIA GeForce GTX 1080 Ti").
+  Run vk2: powdllzf registers and is called without a fault, then the log is silent for two minutes and nothing is
+  drawn: with Renut's hooks unbound the game's Direct3D goes to the ignored Vd* ring buffer, and it waits on the GPU.
+- **The emulated GPU on Vulkan** (`--banjo_renderer=emulated --gpu_plugin=xenos --gpu_backend=vulkan`, run vk3emu)
+  gets further in 6 s: UI archives (`data\ui\imgAssets\czdata.big`), a `\Cache1` flush, then
+  `cache:\replay0.bin` fails ("VFS: 'cache:\' -> [no device]"), and soon after a virtual call through an object
+  without a vtable (`lwz r11,0(r5); lwz r11,0(r11); bctrl` at 0x82388474, called from 0x823B4F14) jumps to 0x8021F883:
+  fatal. The cache: link (XMountUtilityDrive) is the first lead.
+
 ## Next
 
-1. Code generation for the two DLL modules (`powdllzf.xex.dll`, `FootballCompEngzf.xex.dll`) as `[[modules]]`
-   entries, then the next PC run.
+1. The `cache:` drive (the utility drive XMountUtilityDrive mounts), then the fault at 0x82388474 on the emulated
+   GPU; the DLLs as static modules in the NRO.
 2. Renut's Direct3D at this game's addresses (XDK 2.0.21250): the state tables, the device layout, the hook map.
 3. The game's shaders out of its BIG4 archives (or the PC runs' captures), then the GLSL package for the NRO.
 4. The register-diet audits, CG-13's census, the calling-convention census.

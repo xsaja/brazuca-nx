@@ -1,2 +1,6 @@
 /assets
 /generated
+
+# wc14-nx (2026-12-06): the DLL modules' generated code (game code, like generated/)
+generated_powdll/
+generated_footballcompeng/

@@ -10,3 +10,12 @@ includes = [
 ]
 
 
+
+# wc14-nx (2026-12-06): the two DLL modules the game loads from dlc/ (docs/wc14-notes.md, the first PC run).
+[[modules]]
+guest_path = "dlc/dlc_powdll/dlc/powdll/powdllzf.xex.dll"
+includes = ["config/dll_powdll.toml"]
+
+[[modules]]
+guest_path = "dlc/dlc_FootballCompEng/dlc/FootballCompEng/FootballCompEngzf.xex.dll"
+includes = ["config/dll_footballcompeng.toml"]

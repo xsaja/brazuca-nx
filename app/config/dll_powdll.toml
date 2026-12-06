@@ -1,0 +1,39 @@
+# wc14-nx (2026-12-06): code generation of powdllzf.xex.dll, a DLL the game loads at run time (XexLoadImage) from dlc/.
+# The first PC run stopped at its first call (docs/wc14-notes.md). Same audit-free codegen keys as renut_config.toml;
+# the register-diet keys stay off, as there. No setjmp/longjmp entry: those are default.xex's.
+cr_as_local = true
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+skip_msr = true
+dform_disp_split = true
+fctiwz_inline = true
+fcti_inline = true
+dcbt_prefetch = true
+rotate_word_shifts = true
+fp_compares_modeless = true
+fp_mode_lookahead = true
+fp_mode_lookahead_past_branch = true
+fp_copy_pairs = true
+fp_copy_forwarding = true
+div_inline = true
+fp_moves_modeless = true
+
+# The register "diet" keys (non_volatile_as_local, elide_lr_stores, non_argument_as_local and their keep lists) need
+# an audit on this game's own code before they are turned on (katamari-nx's audit and keep lists, at Katamari's
+# addresses, were taken out 2026-12-05). Off for the first code generation; turn each on after its audit:
+#   non_volatile_as_local: tools/read_before_write.py --noreturn=<longjmp> on code generated WITH the option;
+#   non_argument_as_local: tools/non_argument_audit.py --noreturn=<longjmp> (its ENTRY and RET functions are kept);
+#   elide_lr_stores: who reads the link register besides prologues, setjmp / longjmp and the C runtime's helpers.
+# See katamari-notes.md, "Codegen options", and pacman-nx's notes, "Codegen options: the register diet".
+non_volatile_as_local = false
+elide_lr_stores = false
+non_argument_as_local = false
+file_path = "assets/dlc/dlc_powdll/dlc/powdll/powdllzf.xex.dll"
+out_directory_path = "generated_powdll"
+
+[functions]
+# A byte/word copy (r3 dst, r4 src, r5 count): it starts after the unconditional b at 0x89724044, and its unaligned
+# loop (0x897240C0-0x897240EC) ends in "b 0x8972409C" back to the shared tail; the analysis ended the function at the
+# blr 0x897240BC and the b was left unresolved. 0x897240F0/F4 are data; the next function starts at 0x897240F8.
+"0x89724048" = { end = 0x897240F0 }
