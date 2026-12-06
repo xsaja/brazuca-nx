@@ -409,6 +409,22 @@ def keep_unchanged_times(gen):
               os.path.join(os.path.dirname(gen), 'config', 'renut_funcs.toml'),
               os.path.join(os.path.dirname(gen), 'config', 'renut_hooks.toml'),
               os.path.join(os.environ.get('REXSDK_DIR', os.path.join(ROOT, 'sdk')), 'out', 'win-amd64', 'rexglue.exe')]
+    # wc14-nx (2026-12-06): and every input codegen.d names (the manifest aside, handled below). The list above missed
+    # overrides.toml and, for a game with [[modules]], each module's config and .xex: a DLL config newer than the
+    # restored times made ninja see the codegen step out of date, and the next build ran the generator and a second
+    # full post_codegen (48 minutes) after one run by hand.
+    manifest_name = 'renut_manifest.toml'
+    try:
+        depfile = open(os.path.join(gen, 'codegen.d'), encoding='utf-8').read()
+        for line in depfile.splitlines()[1:]:  # the first line is the target ("<stamp>: \")
+            line = line.strip()
+            if line.endswith('\\'):
+                line = line[:-1].rstrip()  # the line continuation
+            path = line.replace('\\ ', ' ')
+            if path and os.path.basename(path) != manifest_name:
+                inputs.append(path)
+    except OSError:
+        pass
     floor = max([os.stat(p).st_mtime_ns for p in inputs if os.path.isfile(p)] or [0])
     paths = []
     for folder in (gen, os.path.join(gen, 'hot')):

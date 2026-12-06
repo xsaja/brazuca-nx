@@ -37,3 +37,22 @@ out_directory_path = "generated_powdll"
 # loop (0x897240C0-0x897240EC) ends in "b 0x8972409C" back to the shared tail; the analysis ended the function at the
 # blr 0x897240BC and the b was left unresolved. 0x897240F0/F4 are data; the next function starts at 0x897240F8.
 "0x89724048" = { end = 0x897240F0 }
+# wc14-nx (2026-12-06): functions only a data pointer reaches (tools/dll_pointer_scan.py; the vk5input run stopped
+# at the first call to 0x89798E40). Each line says where the pointer is stored.
+"0x89722320" = { }  # dll_pointer_scan: pointer at 0x897006F4 (+2), gap of 24 bytes
+"0x89730CA8" = { }  # dll_pointer_scan: pointer at 0x8970658C (+3), gap of 32 bytes
+"0x89732918" = { }  # dll_pointer_scan: pointer at 0x89706CB0, gap of 40 bytes
+"0x89733130" = { }  # dll_pointer_scan: pointer at 0x89706DB0, gap of 24 bytes
+"0x89734068" = { }  # dll_pointer_scan: pointer at 0x89708480, gap of 8 bytes
+"0x89735348" = { }  # dll_pointer_scan: pointer at 0x89708B7C, gap of 40 bytes
+"0x89735678" = { }  # dll_pointer_scan: pointer at 0x89707898 (+4), gap of 32 bytes
+"0x89742978" = { }  # dll_pointer_scan: pointer at 0x897078E4, gap of 16 bytes
+"0x897429C0" = { }  # dll_pointer_scan: pointer at 0x897078DC, gap of 8 bytes
+"0x89762EF0" = { }  # dll_pointer_scan: pointer at 0x89708844 (+27), gap of 56 bytes
+"0x89763380" = { }  # dll_pointer_scan: pointer at 0x89708AD0, gap of 8 bytes
+"0x89763BB0" = { }  # dll_pointer_scan: pointer at 0x89708D04, gap of 8 bytes
+"0x89763C08" = { }  # dll_pointer_scan: pointer at 0x89708CFC, gap of 8 bytes
+"0x89771808" = { }  # dll_pointer_scan: pointer at 0x89708E0C, gap of 24 bytes
+"0x897773B8" = { }  # dll_pointer_scan: pointer at 0x897106C8, gap of 28 bytes
+"0x89798E40" = { }  # dll_pointer_scan: pointer at 0x8970EB60, gap of 28 bytes
+"0x897AA528" = { }  # dll_pointer_scan: pointer at 0x89710650, gap of 8 bytes

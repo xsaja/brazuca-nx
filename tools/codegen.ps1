@@ -7,9 +7,16 @@ $root = Split-Path -Parent $PSScriptRoot
 if (-not $Rexglue) { $Rexglue = Join-Path $root "sdk\out\win-amd64\rexglue.exe" }
 if (-not $Log) { $Log = Join-Path $root "out\codegen.log" }
 $env:REXGLUE_DUMP_IMAGE = Join-Path $root "out\renut_image.bin"
+# wc14-nx (2026-12-06): the manifest by its absolute path with forward slashes, as the PC build's codegen step gives it
+# (app/generated/rexglue.cmake: ${CMAKE_CURRENT_SOURCE_DIR}/renut_manifest.toml). The generator's fingerprint sorts a
+# module's inputs by their whole path (sdk/src/codegen/project_recompiler.cpp CollectModuleInputs), so a relative path
+# here gave another order, another fingerprint, and every module "out of date" at the next build: all of them analysed
+# and written again, default.xex's post_codegen edits gone, post_codegen and the compile of the whole tree again.
+# Shown in out/fp_test: absolute, absolute -> 3 modules up to date; then relative -> 0.
+$manifest = (Join-Path $root "app\renut_manifest.toml") -replace '\\', '/'
 Push-Location (Join-Path $root "app")
 try {
-    & $Rexglue codegen renut_manifest.toml *> $Log
+    & $Rexglue codegen $manifest *> $Log
     $code = $LASTEXITCODE
 } finally {
     Pop-Location
