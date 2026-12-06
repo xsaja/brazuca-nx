@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -19,6 +20,25 @@
 #include <rex/graphics/shared_memory.h>
 #include <rex/math.h>
 #include <rex/memory.h>
+#include <rex/logging.h>
+
+// wc14-nx (2026-12-06): a diagnostic of the missing letters: WC14_WATCH_TRACE="start,length" (hex or decimal) logs the
+// write-watch events (faults, protection, shared memory validity) of that physical range at info level.
+static bool Wc14WatchTraceHit(uint32_t start, uint32_t length) {
+  static uint32_t s_start = 0, s_end = 0;
+  static bool s_parsed = false;
+  if (!s_parsed) {
+    if (const char* env = std::getenv("WC14_WATCH_TRACE")) {
+      char* end = nullptr;
+      s_start = uint32_t(std::strtoul(env, &end, 0));
+      if (end && *end == ',') {
+        s_end = s_start + uint32_t(std::strtoul(end + 1, nullptr, 0));
+      }
+    }
+    s_parsed = true;
+  }
+  return s_end > s_start && start < s_end && start + (length ? length : 1) > s_start;
+}
 
 namespace rex::graphics {
 
@@ -284,6 +304,9 @@ void SharedMemory::MakeRangeValid(uint32_t start, uint32_t length, bool written_
   if (length == 0 || start >= kBufferSize) {
     return;
   }
+  if (Wc14WatchTraceHit(start, length)) {
+    REXGPU_INFO("wc14 watch: valid {:08X}+{:X}{}", start, length, written_by_gpu ? " (GPU)" : "");
+  }
   length = std::min(length, kBufferSize - start);
   uint32_t last = start + length - 1;
   uint32_t valid_page_first = start >> page_size_log2_;
@@ -528,6 +551,11 @@ std::pair<uint32_t, uint32_t> SharedMemory::MemoryInvalidationCallback(
     system_page_flags_valid_and_gpu_written_[i] &= ~invalidate_bits;
   }
 
+  if (Wc14WatchTraceHit(physical_address_start, length)) {
+    REXGPU_INFO("wc14 watch: invalidate {:08X}+{:X}{} -> pages {:08X}..{:08X}", physical_address_start, length,
+                exact_range ? " exact" : "", page_first << page_size_log2_,
+                ((page_last + 1) << page_size_log2_) - 1);
+  }
   FireWatches(page_first, page_last, false);
 
   return std::make_pair(page_first << page_size_log2_, (page_last - page_first + 1)

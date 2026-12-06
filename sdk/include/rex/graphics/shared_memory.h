@@ -95,6 +95,13 @@ class SharedMemory {
   // regions in those pages.
   void RangeWrittenByGpu(uint32_t start, uint32_t length);
 
+  // wc14-nx (2026-12-06): as if the CPU had written the range (exactly it): its pages are uploaded again from guest
+  // memory at their next request and its watches fire. Host page protection is left as it is.
+  void InvalidateRangeAsCpuWrite(uint32_t start, uint32_t length) {
+    MemoryInvalidationCallback(start, length, true);
+  }
+  memory::Memory& guest_memory() const { return memory_; }
+
  protected:
   SharedMemory(memory::Memory& memory);
   // Call in implementation-specific initialization.

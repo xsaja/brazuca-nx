@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -193,6 +194,24 @@ bool UnwatchHotReadPage(uint64_t host_address) {
 }
 }  // namespace
 #endif
+
+// wc14-nx (2026-12-06): a diagnostic of the missing letters: WC14_WATCH_TRACE="start,length" (hex or decimal) logs the
+// write-watch events (faults, protection, shared memory validity) of that physical range at info level.
+static bool Wc14WatchTraceHit(uint32_t start, uint32_t length) {
+  static uint32_t s_start = 0, s_end = 0;
+  static bool s_parsed = false;
+  if (!s_parsed) {
+    if (const char* env = std::getenv("WC14_WATCH_TRACE")) {
+      char* end = nullptr;
+      s_start = uint32_t(std::strtoul(env, &end, 0));
+      if (end && *end == ',') {
+        s_end = s_start + uint32_t(std::strtoul(end + 1, nullptr, 0));
+      }
+    }
+    s_parsed = true;
+  }
+  return s_end > s_start && start < s_end && start + (length ? length : 1) > s_start;
+}
 
 u8* g_store_cards = nullptr;  // banjo-nx (2026-10-19): the store cards (xmemory.h)
 
@@ -776,9 +795,18 @@ bool Memory::AccessViolationCallback(std::unique_lock<std::recursive_mutex> glob
   // Will be rounded to physical page boundaries internally, so just pass 1 as
   // the length - guranteed not to cross page boundaries also.
   auto physical_heap = static_cast<PhysicalHeap*>(heap);
+  const bool wc14_trace = Wc14WatchTraceHit(GetPhysicalAddress(virtual_address), 1);
   if (physical_heap->TriggerCallbacks(std::move(global_lock_locked_once), virtual_address, 1,
                                       is_write, false)) {
+    if (wc14_trace) {
+      REXSYS_INFO("wc14 watch: fault {} {:08X} (heap {:08X}): callbacks", is_write ? "write" : "read",
+                  virtual_address, heap->heap_base());
+    }
     return true;
+  }
+  if (wc14_trace) {
+    REXSYS_INFO("wc14 watch: fault {} {:08X} (heap {:08X}): no watched page", is_write ? "write" : "read",
+                virtual_address, heap->heap_base());
   }
 
   // Recovery path for stale host protection state in physical memory:
@@ -2651,6 +2679,19 @@ void PhysicalHeap::EnableAccessCallbacks(uint32_t physical_address, uint32_t len
     rex::memory::Protect(protect_base + protect_system_page_first * system_page_size_,
                          (system_page_last + 1 - protect_system_page_first) * system_page_size_,
                          protect_access);
+  }
+  if (Wc14WatchTraceHit(physical_address, length)) {
+    REXSYS_INFO("wc14 watch: protect heap {:08X} physical {:08X}+{:X} (system pages {}..{})", heap_base_,
+                physical_address, length, system_page_first, system_page_last);
+    if (heap_base_ == 0xA0000000u) {
+      uint32_t page = uint32_t(rex::memory::page_size());
+      uint32_t first = (physical_address + page - 1) & ~(page - 1);
+      uint32_t last = (physical_address + length) & ~(page - 1);
+      if (last > first) {
+        rex::memory::Protect(memory_->physical_membase() + first, last - first,
+                             rex::memory::PageAccess::kReadOnly);
+      }
+    }
   }
 }
 

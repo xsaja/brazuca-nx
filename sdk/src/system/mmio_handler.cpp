@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -463,6 +464,28 @@ bool MMIOHandler::ExceptionCallback(arch::Exception* ex) {
       }
     }
   }
+#if REX_PLATFORM_WIN32
+  // wc14-nx (2026-12-06): diagnostic of the missing letters (WC14_WATCH_TRACE, xmemory.cpp, which protects the traced
+  // range in the physical view too): who writes it there, unwatched. Logged, unprotected, resumed.
+  if (ex->fault_address() >= uint64_t(physical_membase_) && std::getenv("WC14_WATCH_TRACE")) {
+    HMODULE module = nullptr;
+    char module_name[MAX_PATH] = {};
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCSTR>(ex->pc()), &module)) {
+      GetModuleFileNameA(module, module_name, sizeof(module_name));
+    }
+    REXLOG_INFO("wc14 watch: physical-view {} of {:08X} at host PC {}+0x{:X} (thread {})", is_write ? "write" : "read",
+                uint32_t(ex->fault_address() - uint64_t(physical_membase_)), module_name,
+                uint64_t(ex->pc()) - uint64_t(reinterpret_cast<uintptr_t>(module)), GetCurrentThreadId());
+    if (module && ex->thread_context()) {
+      LogHostStackModuleWords(module, ex->thread_context()->rsp);
+    }
+    size_t page = memory::page_size();
+    memory::Protect(reinterpret_cast<void*>(ex->fault_address() & ~uint64_t(page - 1)), page,
+                    memory::PageAccess::kReadWrite, nullptr);
+    return true;
+  }
+#endif
   if (!range) {
     // Recheck if the pages are still protected (race condition - another thread
     // clears the watch we just hit).

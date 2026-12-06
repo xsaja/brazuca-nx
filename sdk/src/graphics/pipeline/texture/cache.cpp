@@ -11,6 +11,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 
 #include <rex/assert.h>
@@ -44,6 +48,16 @@ REXCVAR_DEFINE_INT32(texture_cache_memory_limit_hard, 768, "GPU",
 REXCVAR_DEFINE_INT32(texture_cache_memory_limit_soft_lifetime, 30, "GPU",
                      "Soft texture cache memory limit lifetime (seconds)")
     .range(1, 3600);
+
+// wc14-nx (2026-12-06): a diagnostic of the missing letters (docs/wc14-notes.md).
+REXCVAR_DEFINE_STRING(texture_reload_linear_format, "", "GPU",
+                      "Diagnostic: linear textures of this format (FormatInfo name, e.g. k_8) are uploaded again "
+                      "from guest memory at every draw that uses them, whether or not their memory was seen "
+                      "changing. Empty: off");
+
+REXCVAR_DEFINE_BOOL(texture_dump_linear_k8, false, "GPU",
+                    "Diagnostic: each upload of a linear k_8 texture whose guest bytes changed is written to "
+                    "texdump/ beside the executable as a PGM (at most 400)");
 
 REXCVAR_DEFINE_BOOL(gpu_3d_to_2d_texture, true, "GPU",
                     "Sample problematic 3D textures through 2D-compatible wrappers")
@@ -447,11 +461,59 @@ bool TextureCache::CommitPreparedTextureLoad(const PendingTextureLoad& pending_l
   texture.MakeUpToDateAndWatch(global_critical_region_.Acquire());
   texture.LogAction("Loaded");
 
+  // wc14-nx (2026-12-06): texture_dump_linear_k8 (a diagnostic): the guest bytes of a linear k_8 texture, as a PGM in
+  // texdump/ beside the executable, each time they differ from the last dump of that address.
+  if (REXCVAR_GET(texture_dump_linear_k8) && !texture_key.tiled &&
+      texture_key.format == xenos::TextureFormat::k_8 && pending_load.load_base) {
+    uint32_t pitch = texture_key.pitch << 5, height = texture_key.GetHeight();
+    uint32_t bytes = std::min(pitch * height, texture.GetGuestBaseSize());
+    const uint8_t* data = shared_memory().guest_memory().TranslatePhysical<const uint8_t*>(
+        texture_key.base_page << 12);
+    uint64_t hash = 14695981039346656037ull;
+    for (uint32_t i = 0; i < bytes; ++i) {
+      hash = (hash ^ data[i]) * 1099511628211ull;
+    }
+    static std::mutex dump_mutex;
+    static std::unordered_map<uint32_t, uint64_t> dump_hashes;
+    static uint32_t dump_count = 0;
+    std::lock_guard<std::mutex> dump_lock(dump_mutex);
+    uint64_t& last = dump_hashes[texture_key.base_page];
+    if (last != hash && dump_count < 400) {
+      last = hash;
+      std::filesystem::create_directories("texdump");
+      char name[96];
+      std::snprintf(name, sizeof(name), "texdump/%04u_%08X_%ux%u.pgm", dump_count++,
+                    texture_key.base_page << 12, pitch, bytes / pitch);
+      if (FILE* f = std::fopen(name, "wb")) {
+        std::fprintf(f, "P5\n%u %u\n255\n", pitch, bytes / pitch);
+        std::fwrite(data, 1, (bytes / pitch) * pitch, f);
+        std::fclose(f);
+      }
+      REXGPU_TRACE("Dumped {}", name);
+    }
+  }
+
   return true;
 }
 
 void TextureCache::RequestTextures(uint32_t used_texture_mask) {
   const auto& regs = register_file();
+
+  // wc14-nx (2026-12-06): texture_reload_linear_format (a diagnostic): the bound textures' memory as if written.
+  if (const std::string& reload_format = REXCVAR_GET(texture_reload_linear_format);
+      !reload_format.empty()) {
+    uint32_t reload_remaining = used_texture_mask;
+    uint32_t reload_index = 0;
+    while (rex::bit_scan_forward(reload_remaining, &reload_index)) {
+      reload_remaining &= ~(UINT32_C(1) << reload_index);
+      const Texture* texture = texture_bindings_[reload_index].texture;
+      if (texture && !texture->key().tiled && texture->GetGuestBaseSize() &&
+          reload_format == FormatInfo::Get(texture->key().format)->name) {
+        shared_memory().InvalidateRangeAsCpuWrite(texture->key().base_page << 12,
+                                                  texture->GetGuestBaseSize());
+      }
+    }
+  }
 
   if (texture_became_outdated_.exchange(false, std::memory_order_acquire)) {
     // A texture has become outdated - make sure whether textures are outdated
@@ -751,6 +813,8 @@ void TextureCache::WatchCallback(const std::unique_lock<std::recursive_mutex>& g
                                  void* context, void* data, uint64_t argument,
                                  bool invalidated_by_gpu) {
   Texture& texture = *static_cast<Texture*>(context);
+  // wc14-nx (2026-12-06): trace when a texture's memory changes, beside "Loaded" (the missing letters).
+  texture.LogAction(invalidated_by_gpu ? "Invalidated (GPU)" : "Invalidated (CPU)");
   texture.WatchCallback(global_lock, argument != 0);
   texture.texture_cache().texture_became_outdated_.store(true, std::memory_order_release);
 }
