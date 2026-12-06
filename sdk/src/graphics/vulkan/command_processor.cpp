@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <mutex>
@@ -77,9 +78,68 @@ REXCVAR_DEFINE_BOOL(vulkan_dynamic_rendering, true, "GPU/Vulkan",
                     "device (falls back to render passes otherwise)")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
+// wc14-nx (2026-12-06): which resolves readback_resolve reads back. 2014 FIFA World Cup Brazil composites each
+// team's kit on the GPU into one 1024x1024 k_8_8_8_8 target (0x400000 bytes), resolves it and builds the shirt
+// texture from it on the CPU: with no readback the CPU read zeros (black shirts); with "fast" or "some" it read the
+// previous frame (the second team got the first one's kit); with "full" on every resolve the shirts were right but
+// another resolve the CPU reads (the luminance chain, k_8, most likely) washed the 3D scene out in beige.
+REXCVAR_DEFINE_STRING(readback_resolve_filter, "", "GPU/Vulkan",
+                      "When readback_resolve is on, read back only the resolves matching one of these "
+                      "comma-separated entries 'format:length' (format as FormatInfo names it, e.g. k_8_8_8_8; "
+                      "length in bytes, decimal or 0x hex, or * for any). Empty = every resolve")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
 namespace rex::graphics::vulkan {
 
 namespace {
+
+bool ReadbackResolveFilterAllows(uint32_t dest_format, uint32_t written_length) {
+  struct Entry {
+    std::string format;
+    uint64_t length;  // UINT64_MAX = any
+  };
+  static std::mutex mutex;
+  static std::string parsed_from;
+  static std::vector<Entry> entries;
+  const std::string& filter = REXCVAR_GET(readback_resolve_filter);
+  if (filter.empty()) {
+    return true;
+  }
+  std::lock_guard<std::mutex> lock(mutex);
+  if (filter != parsed_from) {
+    entries.clear();
+    size_t start = 0;
+    while (start <= filter.size()) {
+      size_t end = filter.find(',', start);
+      if (end == std::string::npos) end = filter.size();
+      std::string item = filter.substr(start, end - start);
+      item.erase(0, item.find_first_not_of(" \t"));
+      item.erase(item.find_last_not_of(" \t") + 1);
+      size_t colon = item.find(':');
+      if (!item.empty()) {
+        Entry entry{item.substr(0, colon), UINT64_MAX};
+        if (colon != std::string::npos) {
+          std::string length = item.substr(colon + 1);
+          if (length != "*" && !length.empty()) {
+            entry.length = std::strtoull(length.c_str(), nullptr, 0);
+          }
+        }
+        entries.push_back(std::move(entry));
+      }
+      start = end + 1;
+    }
+    parsed_from = filter;
+  }
+  const FormatInfo* info = FormatInfo::Get(dest_format);
+  const char* name = info ? info->name : "";
+  for (const Entry& entry : entries) {
+    if ((entry.format == "*" || entry.format == name) &&
+        (entry.length == UINT64_MAX || entry.length == written_length)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // glslang default built-in resource limits.
 constexpr TBuiltInResource kGlslangDefaultTBuiltInResource = {
@@ -4486,6 +4546,11 @@ bool VulkanCommandProcessor::IssueCopy_ReadbackResolvePath() {
 
   ReadbackResolveMode readback_mode = GetReadbackResolveMode(REXCVAR_GET(vulkan_readback_resolve));
   if (readback_mode == ReadbackResolveMode::kDisabled) {
+    return true;
+  }
+  if (!ReadbackResolveFilterAllows(
+          uint32_t(register_file_->Get<reg::RB_COPY_DEST_INFO>().copy_dest_format),
+          written_length)) {
     return true;
   }
 

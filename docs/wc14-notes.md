@@ -213,6 +213,30 @@ Open: the shirts draw black (kit select and on the pitch), the shorts, boots and
 builds the shirt texture at run time (base, colours, crest, number), so a render-to-texture or resolve path of the
 emulated GPU is the lead, maybe the textures behind the type-0 fetch constants.
 
+## The kits: composited on the GPU, read by the CPU (2026-12-06)
+
+The shirts drew black (kit select and on the pitch; shorts, boots and faces right). Not the enhancements: the same
+with `--banjo_noncpu_enhancements=false` (vk11noenh, which also brought the beige veil back) and
+`--banjo_cpu_enhancements=false` (vk12nocpu). With `--log_level=trace` (vk13trace; the log rotates at 5 MB, the three
+files cover a 75 s run) the texture cache's "Created"/"Loaded" lines and the "Resolve:" lines showed it: on entering
+kit select the game creates two tiled 256x512 k_8_8_8_8 textures with 10 mips (one a team), loaded once, and makes
+six 1024x1024 k_8_8_8_8 resolves to 0x10AB8000 that no draw samples. The game composites each kit on the GPU,
+resolves it and builds the shirt texture from it on the CPU; the emulated GPU's resolve writes only its copy of
+memory, so the CPU read zeros.
+
+`readback_resolve` (the shared GPU cvar, "none" by default):
+- full (vk14readback): the right kits, but the beige veil back on the 3D scenes: another resolve the CPU reads
+  (the luminance chain, 512x128 down to 8x8 in k_8, most likely) gives the game a wrong exposure.
+- some (vk15rbsome): the veil, and Argentina in Brazil's kit (a stale buffer).
+- fast (vk15rbfast): no veil, but Argentina in Brazil's kit: "fast" reads the previous frame and the two kits go
+  through the same 1024x1024 target one after the other.
+
+New cvar `readback_resolve_filter` (sdk/src/graphics/vulkan/command_processor.cpp; empty = every resolve, as before):
+comma-separated `format:length` entries (FormatInfo's name, length in bytes or `*`). With
+`--readback_resolve=full --readback_resolve_filter=k_8_8_8_8:0x400000` (vk16filter): Brazil in yellow, Argentina in
+navy, the pitch green, no veil. Both keys are in app/wc14_switch_defaults.toml; PC runs pass them in -Extra. The
+D3D12 path has no filter yet. The veil under a full readback is still to be understood (the exposure readback).
+
 ## Next
 
 1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs
