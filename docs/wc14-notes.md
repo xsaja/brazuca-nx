@@ -237,6 +237,29 @@ comma-separated `format:length` entries (FormatInfo's name, length in bytes or `
 navy, the pitch green, no veil. Both keys are in app/wc14_switch_defaults.toml; PC runs pass them in -Extra. The
 D3D12 path has no filter yet. The veil under a full readback is still to be understood (the exposure readback).
 
+## Kit select's black background: the EDRAM path (2026-12-06)
+
+With the kits right, kit select still drew the players on black (and "KIT SELECT" in navy on black). A frame capture
+with GFXReconstruct (tools/gfxr/README.md; no RenderDoc on this machine, the Vulkan SDK brings it) and its
+--dump-resources showed it, the render targets after each pass of the kit select frame (ks_frame_2800):
+
+- the 3D pass draws the players only, then the game resolves it and clears the EDRAM colour to opaque black (normal);
+- then one draw of the emulator's own (pipeline 1322: a host render target ownership transfer, not a game draw)
+  fills the 1280-wide target, and it comes out all black; the players' resolved image and the UI go on top of that.
+  In the frame before (still country select) the same kind of draw (pipeline 705) brought the menu backdrop in whole.
+
+So the backdrop was lost in the host render-target path's transfers between EDRAM layouts (the scene is drawn in two
+640-wide halves, predicated tiling, the UI at 1280). The same capture also shows the beige veil of the 3D scenes on
+the right 640-wide half only: the second tile.
+
+`--render_target_path_vulkan=fsi` (the pixel-accurate EDRAM emulation with fragment shader interlock, which the
+GTX 1080 Ti has) fixes both: vk17fsi / vk18fsiks, kit select with the menu backdrop, the map and both players, "KIT
+SELECT" readable; the skill games' pitch, sky and hills in their real colours, no veil. PC runs pass it in -Extra.
+
+Open: the Switch. Its driver likely has no fragment shader interlock (and the SDK does not fall back when fsi is asked
+for and missing: render_target_cache.cpp computes fsi_path_supported and does not use it), so there the host
+render-target path's transfer has to be fixed. FSI's cost on PC not measured yet.
+
 ## Next
 
 1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs
