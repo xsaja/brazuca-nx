@@ -304,3 +304,16 @@ differently from one visit to the next. All the large text samples one font atla
 2. Renut's Direct3D at this game's addresses (XDK 2.0.21250): the state tables, the device layout, the hook map.
 3. The game's shaders out of its BIG4 archives (or the PC runs' captures), then the GLSL package for the NRO.
 4. The register-diet audits, CG-13's census, the calling-convention census.
+
+## The black stands: the crowd is a resolve the CPU reads
+
+In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
+(seats, stairs and people) whose pixel shader samples a BC1 128x128 and a BC3 256x256 texture. The BC3 one is not
+in the game files as such: like the kits, the game renders the crowd on the GPU into a 256x256 k_8_8_8_8 target,
+resolves it (0x40000 bytes), reads the result on the CPU and compresses it into that texture. With
+`readback_resolve_filter=k_8_8_8_8:0x400000` (the kits only) the CPU read zeros and the crowd came out black.
+
+How it was found: `readback_resolve_filter=` (empty, every resolve) showed the crowd; the new cvar
+`readback_resolve_log` lists each distinct (format, length) once; bisecting those in match runs left
+`k_8_8_8_8:0x40000`. The default filter is now `k_8_8_8_8:0x400000,k_8_8_8_8:0x40000`
+(app/wc14_switch_defaults.toml, tools/play_pc.ps1); the match stays at 57-58 swaps per second on the PC.

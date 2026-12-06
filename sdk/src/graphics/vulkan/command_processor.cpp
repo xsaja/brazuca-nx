@@ -16,6 +16,7 @@
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -89,6 +90,11 @@ REXCVAR_DEFINE_STRING(readback_resolve_filter, "", "GPU/Vulkan",
                       "length in bytes, decimal or 0x hex, or * for any). Empty = every resolve")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
+REXCVAR_DEFINE_BOOL(readback_resolve_log, false, "GPU/Vulkan",
+                    "Log each distinct resolve (format and length) the first time readback_resolve sees it, "
+                    "with whether readback_resolve_filter lets it be read back")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
 namespace rex::graphics::vulkan {
 
 namespace {
@@ -102,10 +108,22 @@ bool ReadbackResolveFilterAllows(uint32_t dest_format, uint32_t written_length) 
   static std::string parsed_from;
   static std::vector<Entry> entries;
   const std::string& filter = REXCVAR_GET(readback_resolve_filter);
-  if (filter.empty()) {
-    return true;
-  }
   std::lock_guard<std::mutex> lock(mutex);
+  const FormatInfo* info = FormatInfo::Get(dest_format);
+  const char* name = info ? info->name : "";
+  auto log_once = [&](bool allowed) {
+    if (REXCVAR_GET(readback_resolve_log)) {
+      static std::set<std::pair<uint32_t, uint32_t>> seen;
+      if (seen.emplace(dest_format, written_length).second) {
+        REXGPU_INFO("readback resolve: {} {:#x} bytes -> {}", name, written_length,
+                    allowed ? "read back" : "filtered out");
+      }
+    }
+    return allowed;
+  };
+  if (filter.empty()) {
+    return log_once(true);
+  }
   if (filter != parsed_from) {
     entries.clear();
     size_t start = 0;
@@ -130,15 +148,13 @@ bool ReadbackResolveFilterAllows(uint32_t dest_format, uint32_t written_length) 
     }
     parsed_from = filter;
   }
-  const FormatInfo* info = FormatInfo::Get(dest_format);
-  const char* name = info ? info->name : "";
   for (const Entry& entry : entries) {
     if ((entry.format == "*" || entry.format == name) &&
         (entry.length == UINT64_MAX || entry.length == written_length)) {
-      return true;
+      return log_once(true);
     }
   }
-  return false;
+  return log_once(false);
 }
 
 // glslang default built-in resource limits.

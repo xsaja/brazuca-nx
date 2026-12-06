@@ -18,7 +18,7 @@ $argv = @("--log_file=$log", "--log_file_writer=false", "--audio_mute=false", "-
           "--fullscreen=$fs", "--game_data_root=$Game", "--user_data_root=$root/out/pc_user",
           "--banjo_renderer=emulated", "--gpu_plugin=xenos", "--gpu_backend=vulkan",
           "--render_target_path_vulkan=fsi", "--gpu_allow_invalid_fetch_constants=true",
-          "--readback_resolve=full", "--readback_resolve_filter=k_8_8_8_8:0x400000",
+          "--readback_resolve=full", "--readback_resolve_filter=k_8_8_8_8:0x400000,k_8_8_8_8:0x40000",
           "--input_backend=sdl") +  # no "--input_script=": an empty value makes the SDK drop every option given
         @($Extra -split ' ' | Where-Object { $_ })
 # Start-Process quotes nothing: a path with a space must carry its own quotes (run_pc.ps1, banjo-nx 2026-11-19).
