@@ -300,12 +300,32 @@ bool SharedMemory::AllocateSparseHostGpuMemoryRange(uint32_t offset_allocations,
   return false;
 }
 
+bool SharedMemory::IsRangeValid(uint32_t start, uint32_t length) {
+  if (length == 0 || start >= kBufferSize) {
+    return true;
+  }
+  length = std::min(length, kBufferSize - start);
+  uint32_t page_first = start >> page_size_log2_;
+  uint32_t page_last = (start + length - 1) >> page_size_log2_;
+  auto global_lock = global_critical_region_.Acquire();
+  for (uint32_t i = page_first >> 6; i <= page_last >> 6; ++i) {
+    uint64_t needed = UINT64_MAX;
+    if (i == page_first >> 6) {
+      needed &= ~((uint64_t(1) << (page_first & 63)) - 1);
+    }
+    if (i == page_last >> 6 && (page_last & 63) != 63) {
+      needed &= (uint64_t(1) << ((page_last & 63) + 1)) - 1;
+    }
+    if ((system_page_flags_valid_[i] & needed) != needed) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void SharedMemory::MakeRangeValid(uint32_t start, uint32_t length, bool written_by_gpu) {
   if (length == 0 || start >= kBufferSize) {
     return;
-  }
-  if (Wc14WatchTraceHit(start, length)) {
-    REXGPU_INFO("wc14 watch: valid {:08X}+{:X}{}", start, length, written_by_gpu ? " (GPU)" : "");
   }
   length = std::min(length, kBufferSize - start);
   uint32_t last = start + length - 1;
@@ -551,7 +571,7 @@ std::pair<uint32_t, uint32_t> SharedMemory::MemoryInvalidationCallback(
     system_page_flags_valid_and_gpu_written_[i] &= ~invalidate_bits;
   }
 
-  if (Wc14WatchTraceHit(physical_address_start, length)) {
+  if (!exact_range && Wc14WatchTraceHit(physical_address_start, length)) {
     REXGPU_INFO("wc14 watch: invalidate {:08X}+{:X}{} -> pages {:08X}..{:08X}", physical_address_start, length,
                 exact_range ? " exact" : "", page_first << page_size_log2_,
                 ((page_last + 1) << page_size_log2_) - 1);

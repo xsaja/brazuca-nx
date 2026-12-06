@@ -102,6 +102,10 @@ class SharedMemory {
   }
   memory::Memory& guest_memory() const { return memory_; }
 
+  // wc14-nx (2026-12-06): whether every page of the range is valid (uploaded and not written by the CPU since).
+  // Call with the global critical region held for the answer to stay true.
+  bool IsRangeValid(uint32_t start, uint32_t length);
+
  protected:
   SharedMemory(memory::Memory& memory);
   // Call in implementation-specific initialization.

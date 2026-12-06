@@ -2681,8 +2681,6 @@ void PhysicalHeap::EnableAccessCallbacks(uint32_t physical_address, uint32_t len
                          protect_access);
   }
   if (Wc14WatchTraceHit(physical_address, length)) {
-    REXSYS_INFO("wc14 watch: protect heap {:08X} physical {:08X}+{:X} (system pages {}..{})", heap_base_,
-                physical_address, length, system_page_first, system_page_last);
     if (heap_base_ == 0xA0000000u) {
       uint32_t page = uint32_t(rex::memory::page_size());
       uint32_t first = (physical_address + page - 1) & ~(page - 1);

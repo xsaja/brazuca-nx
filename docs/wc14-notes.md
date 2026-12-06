@@ -260,6 +260,27 @@ Open: the Switch. Its driver likely has no fragment shader interlock (and the SD
 for and missing: render_target_cache.cpp computes fsi_path_supported and does not use it), so there the host
 render-target path's transfer has to be fixed. FSI's cost on PC not measured yet.
 
+## The missing letters: a texture written during its own load
+
+2026-12-06. Country names (and text in every menu) came out with letters missing ("C L BIA", "ENEZ ELA"),
+differently from one visit to the next. All the large text samples one font atlas, a linear 512x512 k_8 texture at
+0x1B365000, into which the game draws each glyph on the CPU the first time it is needed.
+
+- texture_reload_linear_format=k_8 (a diagnostic: the bound linear k_8 textures uploaded again at every draw) gave
+  every letter: the glyphs were in guest memory, the GPU copy was stale.
+- WC14_WATCH_TRACE="0x1B365000,0x40000" (faults, invalidations of that range) and texture_dump_linear_k8 (the atlas
+  as a PGM each time its bytes change) showed one fault per glyph: a glyph's rows span several pages; the first
+  row's fault unprotects the whole 64-page block and the GPU thread uploads the atlas again within the millisecond,
+  while the CPU is still writing the next rows.
+- The cause: a write that faults after the upload but before Texture::MakeUpToDateAndWatch registers the texture's
+  watch invalidates the shared memory pages and fires no texture watch. The texture was then marked up to date
+  with half a glyph, and kept so until the next write to the atlas.
+- The fix (pipeline/texture/cache.cpp, SharedMemory::IsRangeValid): MakeUpToDateAndWatch, under the global lock,
+  leaves a texture whose range is no longer all valid outdated and unwatched ("Written during its load" in the trace),
+  so it is loaded again at its next use. Not for scaled resolves. Global: every CPU-written texture benefits.
+- Checked twice with the country-cycling script (glyphfix3, glyphfix4): every name whole, where glyph2 and glyph3
+  lost letters every time.
+
 ## Next
 
 1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs

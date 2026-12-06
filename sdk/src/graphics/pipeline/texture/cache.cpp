@@ -478,7 +478,7 @@ bool TextureCache::CommitPreparedTextureLoad(const PendingTextureLoad& pending_l
     static uint32_t dump_count = 0;
     std::lock_guard<std::mutex> dump_lock(dump_mutex);
     uint64_t& last = dump_hashes[texture_key.base_page];
-    if (last != hash && dump_count < 400) {
+    if (last != hash && dump_count < 400 && bytes <= 0x40000) {
       last = hash;
       std::filesystem::create_directories("texdump");
       char name[96];
@@ -489,7 +489,7 @@ bool TextureCache::CommitPreparedTextureLoad(const PendingTextureLoad& pending_l
         std::fwrite(data, 1, (bytes / pitch) * pitch, f);
         std::fclose(f);
       }
-      REXGPU_TRACE("Dumped {}", name);
+      REXGPU_INFO("Dumped {}", name);
     }
   }
 
@@ -751,6 +751,22 @@ TextureCache::Texture::~Texture() {
 void TextureCache::Texture::MakeUpToDateAndWatch(
     const std::unique_lock<std::recursive_mutex>& global_lock) {
   SharedMemory& shared_memory = texture_cache().shared_memory();
+  // wc14-nx (2026-12-06): the missing letters. The CPU may write the texture's memory after its upload but before
+  // its watch below exists (the game draws a glyph into its font atlas row by row, and the first row's fault has
+  // the atlas uploaded again within the millisecond, while the next rows are still being written): shared memory
+  // then has those pages invalid, but no watch fires, and the texture would be kept with the half-written data
+  // until the next write. Under the global lock (held here, as by the invalidation callback), a range no longer
+  // all valid stays outdated, unwatched, and is loaded again at its next use.
+  if (!key().scaled_resolve && base_outdated_ && !shared_memory.IsRangeValid(key().base_page << 12, GetGuestBaseSize())) {
+    texture_cache().texture_became_outdated_.store(true, std::memory_order_release);
+    LogAction("Written during its load");
+    return;
+  }
+  if (!key().scaled_resolve && mips_outdated_ && !shared_memory.IsRangeValid(key().mip_page << 12, GetGuestMipsSize())) {
+    texture_cache().texture_became_outdated_.store(true, std::memory_order_release);
+    LogAction("Written during its load");
+    return;
+  }
   if (base_outdated_) {
     assert_not_zero(GetGuestBaseSize());
     base_outdated_ = false;
