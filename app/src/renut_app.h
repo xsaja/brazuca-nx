@@ -32,6 +32,7 @@
 #include "renut_engine/gpu/banjo_renut_capture.h"
 #endif
 #include "cpu/banjo_enhancements.h"
+#include "wc14_cache_drive.h"  // wc14-nx (2026-12-06): the cache: drive
 #if defined(WC14_BUILTIN_CONFIG)
 #include "wc14_builtin_config.h"  // generated from app/wc14_switch_defaults.toml and wc14_switch.toml (CMake)
 #endif
@@ -271,6 +272,8 @@ public:
         // katamari-nx (2026-10-31): DLC packages in the "dlc" folder next to the NRO / exe installed before the game
         // starts (reNut upstream's installer, renut_engine/dlc_install.cpp, as banjo-nx does).
         renut::dlc::InstallPackages(runtime());
+        // wc14-nx (2026-12-06): cache: as a writable folder before the game starts (wc14_cache_drive.cpp).
+        wc14::MountCacheDrive(runtime());
         // One log line with every enhancement and whether it is active (src/cpu/banjo_enhancements.h).
         banjo::LogEnhancements();
         // PC: function-level CPU profile (banjo_pc_profile_s = N seconds per report; 0 = off; from futari-nx).

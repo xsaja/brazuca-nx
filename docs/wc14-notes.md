@@ -164,10 +164,24 @@ guest_path; DmC's NTJobCode.xex is the precedent, linked into the NRO by core/st
   without a vtable (`lwz r11,0(r5); lwz r11,0(r11); bctrl` at 0x82388474, called from 0x823B4F14) jumps to 0x8021F883:
   fatal. The cache: link (XMountUtilityDrive) is the first lead.
 
+## The cache: drive: the game reaches its menus (2026-12-06)
+
+The fault at 0x82388474 came from cache: having no device: the SDK leaves it unmounted on purpose (runtime.cpp), and
+this game needs `cache:\replay0.bin`. `wc14_cache_drive` (app/src/wc14_cache_drive.cpp, on by default) mounts
+`<user_data_root>/cache_drive` as cache: from OnPostSetup, before the game starts. It is in the app, not in the SDK's
+runtime.cpp: an SDK change relinks the code generator, and the build then re-runs codegen and post_codegen (an hour);
+the app change built in 28 s. The game makes replay0.bin 1 GB (sparse on NTFS? to be checked; on the Switch's SD it
+would be a real gigabyte).
+
+Run vk4cache (emulated GPU over Vulkan, `--banjo_renderer=emulated --gpu_plugin=xenos --gpu_backend=vulkan`): 120 s
+without a fault, the language screen (captured at 20 s), then the intro movies with "Press START to Skip" (stadium at
+60 s, players at 100 s). The only frequent warning is the emulated GPU's "Texture fetch constant ... has invalid type"
+(about 13 500 in 120 s; Xenia's gpu_allow_invalid_fetch_constants). Renut's renderer still draws nothing: its hooks.
+
 ## Next
 
-1. The `cache:` drive (the utility drive XMountUtilityDrive mounts), then the fault at 0x82388474 on the emulated
-   GPU; the DLLs as static modules in the NRO.
+1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs
+   as static modules in the NRO.
 2. Renut's Direct3D at this game's addresses (XDK 2.0.21250): the state tables, the device layout, the hook map.
 3. The game's shaders out of its BIG4 archives (or the PC runs' captures), then the GLSL package for the NRO.
 4. The register-diet audits, CG-13's census, the calling-convention census.
