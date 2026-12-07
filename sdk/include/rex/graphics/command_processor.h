@@ -12,6 +12,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -85,7 +86,27 @@ class CommandProcessor {
   virtual ~CommandProcessor();
 
   uint32_t counter() const { return counter_; }
-  void increment_counter() { counter_++; }
+  void increment_counter() {
+    counter_++;
+    // wc14-nx (2026-12-06): gpu_log_swap_rate's vblanks per swap and how regular the vblanks are (the longest
+    // interval and those over 18 ms, read and reset by its report; only the vblank thread writes them).
+    vblank_count_.fetch_add(1, std::memory_order_relaxed);
+    const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
+    const int64_t previous = vblank_last_ns_.exchange(now, std::memory_order_relaxed);
+    if (previous) {
+      const int64_t interval = now - previous;
+      if (interval > vblank_max_ns_.load(std::memory_order_relaxed)) {
+        vblank_max_ns_.store(interval, std::memory_order_relaxed);
+      }
+      if (interval > 18'000'000) {
+        vblank_late_.fetch_add(1, std::memory_order_relaxed);
+      }
+    }
+  }
+  std::atomic<uint64_t> vblank_count_{0};
+  std::atomic<int64_t> vblank_last_ns_{0};
+  std::atomic<int64_t> vblank_max_ns_{0};
+  std::atomic<uint32_t> vblank_late_{0};
 
   Shader* active_vertex_shader() const { return active_vertex_shader_; }
   Shader* active_pixel_shader() const { return active_pixel_shader_; }

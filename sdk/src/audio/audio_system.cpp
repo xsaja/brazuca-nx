@@ -9,6 +9,10 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <atomic>
+#include <chrono>
+#include <system_error>
+#include <thread>
 #include <fmt/format.h>
 
 #include <rex/assert.h>
@@ -36,6 +40,14 @@ REXCVAR_DEFINE_BOOL(audio_diag_critical_priority, false, "Audio",
                     "Diagnostic (PC only): Audio Worker and XMA Decoder at time-critical priority, "
                     "as on the Switch, where they run above the game threads and do not yield the "
                     "core while they have work");
+// wc14-nx (2026-12-06): in a match ~half the frames the game submits are all zero (they alternate with frames of
+// sound); this traces each callback to see why.
+REXCVAR_DEFINE_INT32(audio_callback_trace, 0, "Audio",
+                     "Diagnostic: lines logged, one per render client callback, from audio_callback_trace_from_s: the "
+                     "64-bit word at +88 of the object the callback argument points to (before and after), the time "
+                     "the callback took and whether the frame it submitted was all zero; 0 = none");
+REXCVAR_DEFINE_INT32(audio_callback_trace_from_s, 0, "Audio",
+                     "Diagnostic: seconds after the first callback before audio_callback_trace starts");
 // Port 472 (2026-12-01; the idea from ramonDias07's Budokai3-nx, its audio_parallel_client_callbacks): see
 // AudioSystem::RunClientCallback.
 // On by default at the user's word (2026-12-01: "try and make most of them on by default please").
@@ -60,6 +72,10 @@ REXCVAR_DEFINE_BOOL(audio_client_workers, true, "Audio",
 // implementations. They can be found in xboxkrnl_audio_xma.cc
 
 namespace rex::audio {
+
+namespace {
+std::atomic<int> g_trace_last_frame_zero{-1};  // audio_callback_trace: the last submitted frame (1 all zero)
+}  // namespace
 
 namespace {
 constexpr std::chrono::milliseconds kWorkerShutdownTimeout{500};
@@ -275,9 +291,81 @@ void AudioSystem::RunClientCallback(system::XHostThread* thread, size_t index, u
       guest_lock.lock();
       system::SetMutexReleasedDuringGuestWaits(&guest_callback_mutex_);
     }
+    // wc14-nx (2026-12-06): audio_callback_trace.
+    static std::atomic<int32_t> trace_lines{0};
+    static std::chrono::steady_clock::time_point trace_first{};
+    const int32_t trace_max = REXCVAR_GET(audio_callback_trace);
+    bool trace = false;
+    uint64_t trace_before = 0;
+    uint32_t trace_object = 0;
+    auto trace_start = std::chrono::steady_clock::now();
+    if (trace_max > 0 && trace_lines.load(std::memory_order_relaxed) < trace_max) {
+      if (trace_first.time_since_epoch().count() == 0) {
+        trace_first = trace_start;
+      }
+      if (trace_start - trace_first >= std::chrono::seconds(REXCVAR_GET(audio_callback_trace_from_s))) {
+        trace = true;
+        trace_object = memory::load_and_swap<uint32_t>(memory()->TranslateVirtual(client_callback_arg));
+        if (trace_object) {
+          trace_before = memory::load_and_swap<uint64_t>(memory()->TranslateVirtual(trace_object + 88));
+        }
+        g_trace_last_frame_zero.store(-1, std::memory_order_relaxed);
+      }
+    }
     function_dispatcher_->Execute(thread->thread_state(), client_callback, args, rex::countof(args));
     if (client_workers_on_) {
       system::SetMutexReleasedDuringGuestWaits(nullptr);
+    }
+    if (trace && trace_object) {
+      // The mix buffer's watcher (once): a host thread polling whether the first 64 interleaved samples of the
+      // buffer at +60 are all zero, logging each change with the time since the first callback traced.
+      static std::atomic<bool> watcher_started{false};
+      if (!watcher_started.exchange(true)) {
+        const uint32_t buffer = memory::load_and_swap<uint32_t>(memory()->TranslateVirtual(trace_object + 60));
+        const uint32_t* host = memory()->TranslateVirtual<const uint32_t*>(buffer);
+        const auto origin = trace_start;
+        try {  // on the Switch a detach() once threw std::system_error (xma_context.cpp's DumpedWriter)
+        std::thread([host, origin, trace_max]() {
+          int last = -1;
+          int lines = 0;
+          const auto end = origin + std::chrono::milliseconds(trace_max * 6);
+          while (lines < trace_max * 2 && std::chrono::steady_clock::now() < end) {
+            bool zero = true;
+            for (int i = 0; i < 64 && zero; ++i) {
+              zero = (host[i] & 0xFFFFFF7Fu) == 0;
+            }
+            if (int(zero) != last) {
+              last = int(zero);
+              ++lines;
+              REXAPU_INFO("[audio] mix buffer {} at {:.3f} ms", zero ? "zero" : "SOUND",
+                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - origin)
+                              .count());
+            }
+          }
+        }).detach();
+        } catch (const std::system_error&) {
+        }
+      }
+      static const auto trace_origin = trace_start;
+      REXAPU_INFO("[audio] callback start at {:.3f} ms",
+                  std::chrono::duration<double, std::milli>(trace_start - trace_origin).count());
+    }
+    if (trace) {
+      static std::chrono::steady_clock::time_point trace_previous{};
+      const auto end = std::chrono::steady_clock::now();
+      const uint64_t after =
+          trace_object ? memory::load_and_swap<uint64_t>(memory()->TranslateVirtual(trace_object + 88)) : 0;
+      REXAPU_INFO("[audio] callback trace: +88 {} -> {}, {:.2f} ms in the callback, {:.2f} ms since the last start, "
+                  "frame {}",
+                  trace_before, after, std::chrono::duration<double, std::milli>(end - trace_start).count(),
+                  trace_previous.time_since_epoch().count()
+                      ? std::chrono::duration<double, std::milli>(trace_start - trace_previous).count()
+                      : 0.0,
+                  g_trace_last_frame_zero.load(std::memory_order_relaxed) == 1   ? "ZERO"
+                  : g_trace_last_frame_zero.load(std::memory_order_relaxed) == 0 ? "sound"
+                                                                                  : "none");
+      trace_previous = trace_start;
+      trace_lines.fetch_add(1, std::memory_order_relaxed);
     }
   }
   if (own_worker) {
@@ -530,6 +618,14 @@ void AudioSystem::SubmitFrame(size_t index, uint32_t samples_ptr) {
     if (dropped.fetch_add(1, std::memory_order_relaxed) < 8)
       REXLOG_WARN("[audio] frame for render driver client {} dropped: it is not registered", index);
     return;
+  }
+  if (REXCVAR_GET(audio_callback_trace) > 0) {  // wc14-nx: audio_callback_trace
+    const uint32_t* frame = memory()->TranslateVirtual<const uint32_t*>(samples_ptr);
+    bool zero = true;
+    for (size_t i = 0; i < 6 * 256 && zero; ++i) {
+      zero = (frame[i] & 0xFFFFFF7Fu) == 0;  // +-0 (big-endian sign bit in the low byte)
+    }
+    g_trace_last_frame_zero.store(zero ? 1 : 0, std::memory_order_relaxed);
   }
   (clients_[index].driver)->SubmitFrame(samples_ptr);
 }

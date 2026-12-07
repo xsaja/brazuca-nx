@@ -10,7 +10,10 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <vector>
+#include <string>
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
@@ -1048,8 +1051,41 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
     ++window_swaps;
     auto now = std::chrono::steady_clock::now();
     double seconds = std::chrono::duration<double>(now - window_start).count();
+    // The time between swaps: its distribution and the first 60 of each window, for the frame pacing.
+    static auto previous_swap = now;
+    static std::vector<float> intervals;
+    intervals.push_back(float(std::chrono::duration<double, std::milli>(now - previous_swap).count()));
+    static uint64_t previous_vblanks = vblank_count_.load(std::memory_order_relaxed);
+    static uint32_t vblanks_per_swap[4] = {};  // 0, 1, 2, 3 or more vblanks since the previous swap
+    const uint64_t vblanks = vblank_count_.load(std::memory_order_relaxed);
+    ++vblanks_per_swap[std::min<uint64_t>(vblanks - previous_vblanks, 3)];
+    previous_vblanks = vblanks;
+    previous_swap = now;
     if (seconds >= 5.0) {
       REXGPU_INFO("[fps] {:.1f} swaps per second over {:.1f} s", window_swaps / seconds, seconds);
+      std::vector<float> sorted = intervals;
+      std::sort(sorted.begin(), sorted.end());
+      auto pct = [&](double p) { return sorted[std::min(sorted.size() - 1, size_t(p * sorted.size()))]; };
+      size_t over20 = 0, over25 = 0, over34 = 0, under12 = 0;
+      for (float v : sorted) {
+        over20 += v > 20.0f;
+        over25 += v > 25.0f;
+        over34 += v > 34.0f;
+        under12 += v < 12.0f;
+      }
+      std::string first;
+      for (size_t i = 0; i < intervals.size() && i < 60; ++i) {
+        first += fmt::format("{:.0f} ", intervals[i]);
+      }
+      REXGPU_INFO("[fps] frame ms: median {:.2f}, p95 {:.2f}, p99 {:.2f}, max {:.2f}; under 12 ms {}, over 20 ms {}, "
+                  "over 25 ms {}, over 34 ms {}; first 60: {}",
+                  pct(0.5), pct(0.95), pct(0.99), sorted.back(), under12, over20, over25, over34, first);
+      REXGPU_INFO("[fps] vblanks between swaps: 0: {}, 1: {}, 2: {}, 3+: {}; vblank interval max {:.2f} ms, {} over 18 "
+                  "ms", vblanks_per_swap[0], vblanks_per_swap[1], vblanks_per_swap[2], vblanks_per_swap[3],
+                  vblank_max_ns_.exchange(0, std::memory_order_relaxed) / 1e6,
+                  vblank_late_.exchange(0, std::memory_order_relaxed));
+      std::fill(std::begin(vblanks_per_swap), std::end(vblanks_per_swap), 0u);
+      intervals.clear();
       window_start = now;
       window_swaps = 0;
     }

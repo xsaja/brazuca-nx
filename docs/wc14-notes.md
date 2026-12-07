@@ -317,3 +317,28 @@ How it was found: `readback_resolve_filter=` (empty, every resolve) showed the c
 `readback_resolve_log` lists each distinct (format, length) once; bisecting those in match runs left
 `k_8_8_8_8:0x40000`. The default filter is now `k_8_8_8_8:0x400000,k_8_8_8_8:0x40000`
 (app/wc14_switch_defaults.toml, tools/play_pc.ps1); the match stays at 57-58 swaps per second on the PC.
+
+## On the PC bench: the choppy commentary and the frame pacing (diagnosed, not fixed)
+
+Both measured in matches on the PC on 2026-12-06, then left for the Switch (the user's call: measure them there first).
+
+**Audio.** `tools/match_audio.ps1` (a match, `audio_dump_output_s`, then `tools/wav_silence.py`): about half the
+256-sample frames the game hands the audio output in a match are all zero, alternating with frames of sound (0 % in
+the menus). Not the disk, the XMA decoder (no context ran dry), thread priorities, the spacing of the callbacks
+(tried: a minimum spacing, removed) or the Windows timer period (tried, removed). The game's render client callback
+(8396FA30 -> 8396F810) sets its mixer thread's event, waits for that thread's done event, copies the interleaved
+6-channel mix at driver+60 and submits it (XAudioSubmitRenderDriverFrame). The mixer thread (8396BC10 -> 8396D348:
+a loop that mixes 0-2 frames, sub_8398DF40 says how many, then waits on three objects with a 5 ms timeout) runs in
+parallel on the host: `audio_callback_trace` (with its watcher of the mix buffer) shows the buffer going to zero
+0.05 ms after a callback starts and the callback copying it so. On the 360 the copy evidently ends before the mixer
+touches the buffer (both on one core, most likely). Next: measure on the console (`audio_callback_trace`, the
+Switch driver's `audio_gap_counter`); a fix would keep the mixer out while the callback copies (the SDK's
+guest_callback_mutex_ covers the callback only).
+
+**Frame pacing.** `gpu_log_swap_rate` now also gives, every 5 s, the frame-time distribution, the vblanks between
+swaps and how regular the vblanks are. The user: jerky all the time. Measured: the pre-match and cutscenes are 30 fps
+by the game's own choice (2 vblanks per swap, steadily; a PC recompilation of the game caps that to 1); in the match
+mostly 1 vblank per swap, but the PC's timer vblank (graphics_system.cpp, a Sleep(1) loop) is up to ~1.4 ms late
+for ~15 % of the vblanks and the image is presented without the display's vsync (frames of 15/19 ms), plus frames of
+2-3 vblanks while the game streams assets after kick-off (reads of 60-370 ms from the PC's mechanical drive). On the
+Switch the vblank follows the display (banjo_vblank_from_display) and the data is on the SD: measure there first.
