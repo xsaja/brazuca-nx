@@ -58,7 +58,9 @@ using namespace renut::gpu;
 // memory of resources N&B's code allocated itself.
 // katamari-nx: Beautiful Katamari's XMemFree is sub_824CAB98 (the hardware-device init frees with
 // `lis r4,0xB1800000; li r3,0; bl` to it where N&B's calls sub_822089F0).
-REX_IMPORT(__imp__sub_824CAB98, GameXMemFree, void(u32, u32));
+// wc14-nx: this game's is sub_8366D6F0 (null check, then 8366C8A8): CreateDevice 82452620 frees through it with
+// `lis r4,0x2480`, the resource destroy 82449E70 with `lis r4,0xB180`.
+REX_IMPORT(__imp__sub_8366D6F0, GameXMemFree, void(u32, u32));
 // The kernel's physical memory, as XPhysicalAlloc / XPhysicalFree use it.
 REX_IMPORT(__imp__MmAllocatePhysicalMemoryEx, MmAllocatePhysicalMemoryEx,
            u32(u32, u32, u32, u32, u32, u32));
