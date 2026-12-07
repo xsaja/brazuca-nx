@@ -151,6 +151,11 @@ option(BLUR_CARD_VIEWS_ONLY "The generated tree's store cards only for Renut's v
 if(BLUR_CARD_VIEWS_ONLY)
     add_compile_definitions(REX_CARD_VIEWS_ONLY)
 endif()
+# wc14-nx (2026-12-06): in the Switch's cross build there is no host rexglue, so generated/rexglue.cmake defines no
+# renut_codegen target, and generated/dll_targets.cmake (the game's DLL modules) depends on it: an empty one stands in.
+if(REXGLUE_PLATFORM_SWITCH AND NOT TARGET renut_codegen)
+    add_custom_target(renut_codegen)
+endif()
 include(generated/rexglue.cmake)
 # Port 158 (from fnxf_xiii, its note of 2026-10-26): the function registration (generated/renut_register.cpp, one
 # function of about 44,000 SetFunction calls, run once at start) without optimisation in the Switch build. GCC's
@@ -167,8 +172,9 @@ endif()
 # banjo-nx (from sa2-nx): the optimised codegen. The build re-runs the generator by itself whenever an input in
 # codegen.d changes (renut_config.toml with the codegen keys, the xex, the generator binary). That rewrites
 # app/generated and would silently drop the post-codegen steps (no-volatile pch + loop barriers, direct calls): they are
-# appended to the same command (docs/enhancements.md, "Build-time"). The Switch cross build has no generator target.
-if(TARGET renut_codegen)
+# appended to the same command (docs/enhancements.md, "Build-time"). The Switch cross build has no generator target
+# (wc14-nx: only the empty renut_codegen stand-in above).
+if(TARGET renut_codegen AND NOT REXGLUE_PLATFORM_SWITCH)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/codegen.build.stamp" APPEND
         COMMAND "${CMAKE_COMMAND}" -E env "REXSDK_DIR=${REXSDK_DIR}"
@@ -329,6 +335,9 @@ option(BANJO_RENUT_RENDERER "Build Renut's native renderer in (banjo_renderer = 
 if(BANJO_RENUT_RENDERER)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/banjo_renut_gpu.cmake")
 endif()
+
+# wc14-nx (2026-12-06): on the Switch the game's DLL modules go into the NRO (cmake/wc14_switch_modules.cmake).
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/wc14_switch_modules.cmake")
 
 # dmc_devil-nx (DMC-12; its docs/dmc_devil-notes.md: "app/CMakeLists.txt omitted renut_NTJobCode from -ffp-contract=off
 # -fno-strict-aliasing -fno-math-errno, triggering strict-aliasing UB (700+ GCC 16 warnings) and FMA contraction in

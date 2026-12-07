@@ -342,3 +342,25 @@ mostly 1 vblank per swap, but the PC's timer vblank (graphics_system.cpp, a Slee
 for ~15 % of the vblanks and the image is presented without the display's vsync (frames of 15/19 ms), plus frames of
 2-3 vblanks while the game streams assets after kick-off (reads of 60-370 ms from the PC's mechanical drive). On the
 Switch the vblank follows the display (banjo_vblank_from_display) and the data is on the SD: measure there first.
+
+## The two DLLs inside the NRO (2026-12-06)
+
+The Switch has no dynamic loading, so `powdllzf.xex.dll` and `FootballCompEngzf.xex.dll` are linked into the NRO
+(app/cmake/wc14_switch_modules.cmake, app/src/wc14_static_modules.cpp). Each module's objects become one relocatable
+object (`ld -r`, the precompiled header's `.gch` filtered out). cmake/wc14_localize.cmake then makes every hidden
+definition outside a COMDAT group local and renames the two entry points `wc14_module_<short>_Register` /
+`_GetImageInfo`. `Wc14RegisterStaticModules()` (OnPreSetup, Switch only) registers them under the names
+generated/module_registry.cpp gives the runtime (`renut_powdllzf_xex`, `renut_FootballCompEngzf_xex`).
+
+Two traps on the way:
+- objcopy's `--localize-hidden` also localizes COMDAT members (inline functions' static locals such as
+  `rex::log::cpu()::id`). The final link keeps the main tree's group and discards the module's, and the module's code
+  then names a discarded section. COMDAT members stay global; the linker folds them as for any two objects.
+- The generated functions and the register helpers (`__savegprlr_*`, `__restgprlr_*`) are WEAK, so that hooks can
+  replace them. Left global, the linker would keep one `__restgprlr_14` for all three trees, each tree's being at its
+  own guest addresses. They are local now: the ELF has three copies at three addresses (the main tree's global).
+  No module function is hooked by the app; one that is would need its hook inside the module's object.
+
+The configure on the Switch also needed an empty `renut_codegen` target (the generated cmake names it as a dependency;
+the cross build has no generator), and the post-codegen steps appended to it are PC-only.
+Result: app/out/switch/renut.nro, 143.8 MB, built 2026-12-06 21:56. Not run yet: Renut's hooks are still Katamari's.

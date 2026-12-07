@@ -1,4 +1,5 @@
 #pragma once
+void Wc14RegisterStaticModules();  // wc14-nx: src/wc14_static_modules.cpp (Switch)
 #include "profiler/banjo_pc_profiler.h"
 #include "banjo_pgo.h"
 #include <rex/filesystem.h>
@@ -189,6 +190,8 @@ public:
     void OnPreSetup(rex::RuntimeConfig& config) override {
         banjo::ApplyMasterSwitches();
 #if REX_PLATFORM_SWITCH
+        // wc14-nx (2026-12-06): the game's DLL modules, linked into the NRO (src/wc14_static_modules.cpp).
+        Wc14RegisterStaticModules();
         // Before the Vulkan device exists (the graphics system creates it after this). Mesa's own disk cache
         // (fossilize file on the SD card) duplicates the renderer's pipeline cache file, and on the console its
         // writer thread held the cache lock during slow SD writes while the ring thread, in the middle of a
