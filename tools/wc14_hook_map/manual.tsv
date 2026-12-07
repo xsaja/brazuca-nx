@@ -1,0 +1,103 @@
+# name	address	evidence
+D3DDevice_SetIndices	82448148	36 = Katamari; st 0x320C
+D3DDevice_SetDepthStencilSurface	82448CF0	182 = Katamari; st 0x3220; InitializePresentationParameters calls it
+D3DDevice_SetPixelShader	8245B6E8	111 = Katamari; st 0x330C
+D3DDevice_SetVertexShader	8245B8F0	115 = Katamari; st 0x3310
+D3DDevice_SetVertexDeclaration	8245BB08	5 = Katamari; st 0x2FD0
+D3D_SetViewport	824485C8	150 (Katamari 153); st 0x32E0
+D3DDevice_SetScissorRect	82447E30	62 (Katamari 63); st 0x32FC
+D3DDevice_Swap	82453DC0	the only VdSwap caller; 474 (LTCG-grown)
+Direct3D_CreateDevice	82452620	li r3,24704 (0x6080); st 0x5F48 BehaviorFlags; six arguments
+D3D_XenonGpu_Initialize	82458A10	device init 8245A950 and reset 8245A428 call it; 0x2FD8 0x28BC 0x29D4 0x2A48
+D3D_InitializeApiState	82459D00	154 = Katamari; 0x36B0 0x5F48 0x3118 0x311C
+D3D_InitializePresentationParameters	8245A6D0	makes the auto surfaces; calls SetRenderTarget, SetDepthStencilSurface, the gamma setters
+D3DDevice_SetRenderTarget	82448960	InitializePresentationParameters calls it before SetDepthStencilSurface
+D3DDevice_SetGammaRamp	824482E0	InitializePresentationParameters calls it, then SetPWLGamma
+D3DDevice_SetPWLGamma	824483B0	as above
+D3DDevice_SetRingBufferParameters	8244E958	the VdInitializeRingBuffer caller
+D3DDevice_DrawVertices	8245CD80	261 (Katamari 250); the draw-prep set 82456840..; game callers
+D3DDevice_DrawIndexedVertices	8245D198	285 (Katamari 278); the draw-prep set; reads 0x320C
+D3DDevice_BeginVertices	8245C298	303 (Katamari 296); the draw-prep set; DrawVerticesUP 8245C758 calls it
+D3DDevice_EndVertices	8245C288	lwz 0x3614 (VerticesRingEnd); stw 48
+D3DDevice_DrawVerticesUP	8245C758	BeginVertices, memcpy, the inline EndVertices
+D3DDevice_DrawIndexedVerticesUP	8245CCE0	BeginIndexedVertices 8245C7A0, two memcpy, the inline EndVertices
+D3D_CDevice_KickOffSegment	8244D4F8	91 (Katamari 97); CommandBuffer 0x3660; Swap and BeginRingBig call it
+D3D_CDevice_KickOff	8244E5D8	65 (Katamari 63); the more-space path, 70 callers; reads FenceCompletion 0x2B10
+D3D_CDevice_BeginRingBig	8244E810	30 (Katamari 26); +48 + 4N against +52, KickOff, KickOffSegment
+D3D_RingBufferDeviceAllocate	8244CFC8	140 (Katamari 129); KickOffSegment and 8244D410 call it
+D3D_CDevice_BlockOnFence	8244D1F8	51 (Katamari 49); BlockUntilIdle and KickOff call it
+D3DDevice_BlockUntilIdle	8244E888	30 (Katamari 29); writes a packet, BlockOnFence, spins on +11152
+D3DDevice_IsFencePending	8244E718	36 (Katamari 30); the global device 0x820008E0/E4, FenceTag 0x2B1C, completion
+D3DDevice_AcquireThreadOwnership	824521A0	16 = Katamari; st 0x2B08 the thread id (8246FBD0)
+D3DDevice_ReleaseThreadOwnership	824521E0	4 = Katamari; 0x2B08
+D3DDevice_SetScreenExtentQueryMode	8244F9A8	28 = Katamari; 0x2B24
+D3DDevice_SetShaderGPRAllocation	8245BCD0	58 = Katamari; 0x2B28
+D3D_ResetAllState	824484D0	61 = Katamari; 0x2B24; the align pick
+D3DDevice_Clear	82468830	47 = Katamari; calls ClearF 824686F8; the game's present calls it
+D3DDevice_ClearF	824686F8	78 (Katamari 73); Clear and BeginTiling 824581E8 call it; core 82468078
+D3DDevice_Resolve	82467568	19: the public entry (r3-r10, stack), two zero arguments inserted for the core 82466410 (1109)
+D3DDevice_SetViewport	82448830	32 (Katamari 31); viewport struct to floats, calls D3D_SetViewport
+D3D_SetSurfaceClip	82445880	186 (Katamari 184); tiling 0x3330 0x3344, predication 0x331C
+D3D_SynchronizeToPresentationInterval	82453900	120 (Katamari 106); the game's present calls it through the thunk 82453DB8
+# D3DDevice_Present: none. The game presents itself (836B17A0: sync, Resolve or Clear, SetShaderGPRAllocation, Swap, InsertFence 8244E6E0).
+# D3DDevice_BeginTiling 824581E8, EndTiling 82458558 (unhooked in the base).
+D3DDevice_SetStreamSource	82447FA0	72 (Katamari 71); strides 0x3268; index 3209
+D3DDevice_SetTexture	8244C970	99 (Katamari 94); textures 0x3278 (index 3230); UnsetAll calls it
+D3DDevice_UnsetAll	824521F0	68 = Katamari; calls SetRenderTarget, SetDepthStencilSurface, SetVS, SetPS, SetIndices, SetStreamSource, SetTexture
+D3DDevice_CreateTexture	8244C5D0	72 = Katamari; InitializePresentationParameters calls it; SetTextureHeader 8244BDE8
+D3DDevice_CreateSurface	8244C6F0	78 (Katamari 74); InitializePresentationParameters calls it; SetSurfaceHeader 8244C0E0
+D3DDevice_CreateVertexBuffer	824493A8	50 = Katamari; allocates (82365E60)
+D3DDevice_CreateIndexBuffer	82449480	43 = Katamari; allocates
+D3DResource_AddRef	824492C8	29 = Katamari; 22 callers
+D3DResource_Release	8244A118	32 = Katamari; 34 callers; calls Destroy 82449E70
+D3DResource_Destroy	82449E70	170 (Katamari 121); Release calls it; BlockOnFence, free
+D3DResource_GetType	82448FD0	35 = Katamari; the signature lead
+D3D_UnlockResource	82449060	83 (Katamari 65); every Unlock below calls it
+D3DVertexBuffer_Unlock	82449470	4; signature lead; calls UnlockResource
+D3DConstantBuffer_Unlock	82449530	3; signature lead; calls UnlockResource
+D3DArrayTexture_UnlockRect	8244A9E8	5; signature lead; calls UnlockResource
+D3DSurface_UnlockRect	8244AA10	6; signature lead; calls UnlockResource
+D3D_LockResource	8244A4A8	220 (Katamari 141); BlockOnFence; the buffer locks call it
+D3DVertexBuffer_Lock	8244A818	20 = Katamari; calls LockResource
+D3DIndexBuffer_Lock	8244A868	18 = Katamari; calls LockResource
+D3D_LockSurface	8244BBD0	53 (Katamari 50); GetSubresourceLayout, LockResource
+D3D_Lock2DSurface	8244BCA8	36 (Katamari 35); calls LockSurface
+D3D_Lock3DSurface	8244BD38	43 (Katamari 42); calls LockSurface
+D3DSurface_LockRect	8244C8E8	8 = Katamari; calls Lock2DSurface
+D3DLineTexture_LockRect	8244C438	6 = Katamari; calls Lock2DSurface (the signature lead 8246BFF8 is elsewhere: Katamari's entry is not unique)
+D3DVolume_LockBox	8244C950	7 = Katamari; signature lead; calls Lock3DSurface
+D3D_Get2DSurfaceDesc	8244B4E8	64 = Katamari; GetLevelLayout, GetType
+D3D_Get3DSurfaceDesc	8244B5E8	64 = Katamari
+D3DSurface_GetDesc	8244C828	38 = Katamari; calls Get2DSurfaceDesc
+D3DVolume_GetDesc	8244C908	17 = Katamari; calls Get3DSurfaceDesc
+D3D_GetLevelLayout	8244B118	244 (Katamari 241)
+D3D_GetSubresourceLayout	8244B6E8	313 (Katamari 303)
+D3DBaseTexture_GetLevelCount	8244C350	4; signature lead
+D3DTexture_GetSurfaceLevel	8244C360	46 = Katamari; GetSubresourceLayout, AddRef
+D3DCubeTexture_GetCubeMapSurface	8244C450	45 (Katamari 46)
+D3DVolumeTexture_GetVolumeLevel	8244C510	43 = Katamari
+D3D_SetTextureHeader	8244BDE8	189 (Katamari 196); CreateTexture calls it
+D3D_FindTextureSize	8244AC40	224 (Katamari 220)
+D3D_AlignTextureDimensions	8244AB20	72 = Katamari
+D3D_GetMipTailLevelOffsetCoords	8244AFC0	86 = Katamari
+D3D_GetMaxMipLevels	8244AA98	33 = Katamari
+D3D_GetTextureDimensions	8244A8B0	38 = Katamari
+D3D_BlockSizeOfGpuFormat	8242EA68	38; signature lead
+D3DDevice_AddRef	824520F0	10 (Katamari 5); atomic increment of +60
+D3DDevice_Release	82452118	33 (Katamari 21); calls Uninitialize 8245A4F8, then frees
+D3D_CDevice_Uninitialize	8245A4F8	118 (Katamari 111); VdShutdownEngines, VdSetSystemCommandBufferGpuIdentifierAddress; Release calls it
+D3DDevice_GetDeviceCaps	8244F8F8	5; memcpy(out, 0x8201AA60, 304) as Katamari's; signature lead
+XGRegisterVertexShader	8245C050	62 = Katamari; CreateVertexShader calls it
+D3DDevice_CreateVertexShader	8245C148	60 = Katamari; allocates, XGRegisterVertexShader
+D3DDevice_CreatePixelShader	8245BF60	60 (Katamari 68); allocates, 8245B6B0
+D3DDevice_CreateVertexDeclaration	8245BC50	32 (Katamari 33); allocates, 8245BB60
+D3DDevice_SetVertexShaderConstantB	8245B540	23 = Katamari; word index 2528 = 0x2780 (Renut's base)
+D3DDevice_SetPixelShaderConstantB	8245B5A0	23 = Katamari; word index 2532 = 0x2790
+D3D_SetSurfaceInfo	824488D0	36 (Katamari 38); SetRenderTarget calls it
+D3D_CBlocker_Check	82451D98	56 (Katamari 53); spin delay, fence progress, the hang check 82459A80 (DbgPrint); returns 1 to keep waiting
+D3DDevice_InsertCallback	8244E900	21 = Katamari; (device, type, callback, context); the callback list 8244DC88
+D3DDevice_SetPredication	82458078	92 (Katamari 91); st 0x331C; Sync, EndTiling and the game call it
+D3D_CleanupGprAllocationSetup	8245B2E0	70 (Katamari 69); SetShaderGPRAllocation calls it
+# Left unhooked: D3D_CDevice_BeginRingManual (the game inlines lwz r3,48(r3); 824BAF40 has no caller),
+# D3DDevice_SetTexture_Inline (no inline copy found), D3DDevice_DrawIndexedTessellatedVertices (not linked),
+# D3DDevice_Present (the game presents itself).
