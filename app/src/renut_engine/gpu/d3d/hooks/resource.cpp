@@ -854,18 +854,33 @@ void D3D_Lock3DSurface_hook(u32 texture, u32 level, mapped_u32 locked_box, mappe
 // and calls D3D_LockSurface with (texture, r4, slice r5, level r6, flags r7, the four outputs r8-r10 and +84 on the
 // stack); D3D_LockResource reads r3-r10, one more than the base's form. Lock3DSurface keeps the base's form (it calls
 // LockSurface with 0, 0 for the unused argument and the slice).
-[[maybe_unused]] u32 LockResource_unused_hook(u32 resource, u32 /*unused*/, u32 type, u32 mip_lock, u32 base_address,
+u32 LockResource_unused_hook(u32 resource, u32 /*unused*/, u32 type, u32 mip_lock, u32 base_address,
                                               u32 mip_address, u32 address, u32 size, u32 flags, u32 cache_flags) {
   return LockResource_hook(resource, type, mip_lock, base_address, mip_address, address, size, flags, cache_flags);
 }
-[[maybe_unused]] void D3D_LockSurface_unused_hook(u32 texture, u32 /*unused*/, u32 slice, u32 level, u32 flags,
+void D3D_LockSurface_unused_hook(u32 texture, u32 /*unused*/, u32 slice, u32 level, u32 flags,
                                                   mapped_u32 address, mapped_u32 row_pitch, mapped_u32 slice_bytes,
                                                   mapped_u32 tail_offset) {
   D3D_LockSurface_hook(texture, slice, level, flags, address, row_pitch, slice_bytes, tail_offset);
 }
-[[maybe_unused]] void D3D_Lock2DSurface_unused_hook(u32 texture, u32 /*unused*/, u32 slice, u32 level,
+void D3D_Lock2DSurface_unused_hook(u32 texture, u32 /*unused*/, u32 slice, u32 level,
                                                     mapped_u32 locked_rect, mapped_u32 rect, u32 flags) {
   D3D_Lock2DSurface_hook(texture, slice, level, locked_rect, rect, flags);
+}
+// wc14-nx (2026-12-07): the two entry points that pass that unused argument on to D3D_Lock2DSurface at XDK 2.0.21250:
+// D3DSurface_LockRect 8244C8E8 (surface r3, r4 passed through, locked rect r5, rect r6, flags r7) and
+// D3DLineTexture_LockRect 8244C438 (texture r3, r4 passed through, level r5, locked rect r6, rect r7, flags r8).
+// The base forms read the locked rect from r4: the game got a wrong pBits back and its FSH texture load wrote through it
+// (the first Switch run's crash, 2026-12-07).
+void D3DSurface_LockRect_hook(u32 surface, mapped_u32 locked_rect, mapped_u32 rect, u32 flags);
+void D3DLineTexture_LockRect_hook(u32 texture, u32 level, mapped_u32 locked_rect, mapped_u32 rect, u32 flags);
+void D3DSurface_LockRect_unused_hook(u32 surface, u32 /*unused*/, mapped_u32 locked_rect, mapped_u32 rect,
+                                     u32 flags) {
+  D3DSurface_LockRect_hook(surface, locked_rect, rect, flags);
+}
+void D3DLineTexture_LockRect_unused_hook(u32 texture, u32 /*unused*/, u32 level, mapped_u32 locked_rect,
+                                         mapped_u32 rect, u32 flags) {
+  D3DLineTexture_LockRect_hook(texture, level, locked_rect, rect, flags);
 }
 
 // The lock entry points, which only pick the texture, slice and level.
@@ -1812,15 +1827,15 @@ BANJO_RENUT_HOOK(sub_82449E70, D3DResource_Destroy_hook);  // D3DResource_Destro
 BANJO_RENUT_HOOK(sub_82449060, D3D_UnlockResource_hook);  // D3D_UnlockResource  // katamari-nx: N&B sub_8263D360, D3D_UnlockResource: sig 0.61/0.26  // wc14-nx: 83 (Katamari 65); every Unlock below calls it (Katamari sub_824DB448)
 BANJO_RENUT_HOOK(sub_82449470, D3DVertexBuffer_Unlock_hook);  // D3DVertexBuffer_Unlock  // katamari-nx: N&B sub_8263D638, signature 1.00 (next 0.72)  // wc14-nx: 4; signature lead; calls UnlockResource (Katamari sub_824DB7B0)
 BANJO_RENUT_HOOK(sub_8244AA10, D3DSurface_UnlockRect_hook);  // D3DSurface_UnlockRect  // katamari-nx: N&B sub_8263ED78, signature 1.00 (next 0.81)  // wc14-nx: 6; signature lead; calls UnlockResource (Katamari sub_824D0700)
-BANJO_RENUT_HOOK(sub_8244A4A8, LockResource_hook);  // D3D_LockResource  // katamari-nx: N&B sub_8263D060, D3D_LockResource: VdGlobalDevice record 0x82000750 twice (N&B 0x820007F8); sig 0.65/0.30  // wc14-nx: 220 (Katamari 141); BlockOnFence; the buffer locks call it (Katamari sub_824DB210)
+BANJO_RENUT_HOOK(sub_8244A4A8, LockResource_unused_hook);  // wc14-nx: XDK 2.0.21250's form, the unused second argument (r4) checked in this game's code (r4 read as a 64-bit word: non-zero adds lock flag 2; the callers here pass it through from the entry points)  // D3D_LockResource  // katamari-nx: N&B sub_8263D060, D3D_LockResource: VdGlobalDevice record 0x82000750 twice (N&B 0x820007F8); sig 0.65/0.30  // wc14-nx: 220 (Katamari 141); BlockOnFence; the buffer locks call it (Katamari sub_824DB210)
 BANJO_RENUT_HOOK(sub_8244A818, D3DVertexBuffer_Lock_hook);  // D3DVertexBuffer_Lock  // katamari-nx: N&B sub_8263D5E8, signature 0.94 (next 0.60)  // wc14-nx: 20 = Katamari; calls LockResource (Katamari sub_824DB760)
 BANJO_RENUT_HOOK(sub_8244A868, D3DIndexBuffer_Lock_hook);  // D3DIndexBuffer_Lock  // katamari-nx: N&B sub_8263D6F8, signature 0.89 (next 0.64)  // wc14-nx: 18 = Katamari; calls LockResource (Katamari sub_824DB870)
-BANJO_RENUT_HOOK(sub_8244BBD0, D3D_LockSurface_hook);  // D3D_LockSurface  // katamari-nx: N&B sub_8263E420, signature 0.92 (next 0.32)  // wc14-nx: 53 (Katamari 50); GetSubresourceLayout, LockResource (Katamari sub_824D1918)
-BANJO_RENUT_HOOK(sub_8244BCA8, D3D_Lock2DSurface_hook);  // D3D_Lock2DSurface  // katamari-nx: N&B sub_8263E4E0, signature 0.89 (next 0.73)  // wc14-nx: 36 (Katamari 35); calls LockSurface (Katamari sub_824D19E0)
+BANJO_RENUT_HOOK(sub_8244BBD0, D3D_LockSurface_unused_hook);  // wc14-nx: XDK 2.0.21250's form, the unused second argument (r4) checked in this game's code (passed on to LockResource's r4)  // D3D_LockSurface  // katamari-nx: N&B sub_8263E420, signature 0.92 (next 0.32)  // wc14-nx: 53 (Katamari 50); GetSubresourceLayout, LockResource (Katamari sub_824D1918)
+BANJO_RENUT_HOOK(sub_8244BCA8, D3D_Lock2DSurface_unused_hook);  // wc14-nx: XDK 2.0.21250's form, the unused second argument (r4) checked in this game's code  // D3D_Lock2DSurface  // katamari-nx: N&B sub_8263E4E0, signature 0.89 (next 0.73)  // wc14-nx: 36 (Katamari 35); calls LockSurface (Katamari sub_824D19E0)
 BANJO_RENUT_HOOK(sub_8244BD38, D3D_Lock3DSurface_hook);  // D3D_Lock3DSurface  // katamari-nx: N&B sub_8263E570, signature 0.91 (next 0.73)  // wc14-nx: 43 (Katamari 42); calls LockSurface (Katamari sub_824D1A70)
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263E958, D3DArrayTexture_LockRect_hook);  // D3DArrayTexture_LockRect  // katamari-nx: not hooked (D3DArrayTexture_LockRect: a one-instruction thunk, not identifiable by signature)
-BANJO_RENUT_HOOK(sub_8244C438, D3DLineTexture_LockRect_hook);  // D3DLineTexture_LockRect  // katamari-nx: N&B sub_8263EA50, signature 1.00 (next 0.67)  // wc14-nx: 6 = Katamari; calls Lock2DSurface (the signature lead 8246BFF8 is elsewhere: Katamari's entry is not unique) (Katamari sub_824D2148)
-BANJO_RENUT_HOOK(sub_8244C8E8, D3DSurface_LockRect_hook);  // D3DSurface_LockRect  // katamari-nx: N&B sub_8263ECF0, signature 1.00 (next 0.86)  // wc14-nx: 8 = Katamari; calls Lock2DSurface (Katamari sub_824D25B8)
+BANJO_RENUT_HOOK(sub_8244C438, D3DLineTexture_LockRect_unused_hook);  // wc14-nx: XDK 2.0.21250's form, the unused second argument (r4) checked in this game's code  // D3DLineTexture_LockRect  // katamari-nx: N&B sub_8263EA50, signature 1.00 (next 0.67)  // wc14-nx: 6 = Katamari; calls Lock2DSurface (the signature lead 8246BFF8 is elsewhere: Katamari's entry is not unique) (Katamari sub_824D2148)
+BANJO_RENUT_HOOK(sub_8244C8E8, D3DSurface_LockRect_unused_hook);  // wc14-nx: XDK 2.0.21250's form, the unused second argument (r4) checked in this game's code  // D3DSurface_LockRect  // katamari-nx: N&B sub_8263ECF0, signature 1.00 (next 0.86)  // wc14-nx: 8 = Katamari; calls Lock2DSurface (Katamari sub_824D25B8)
 BANJO_RENUT_HOOK(sub_8244C950, D3DVolume_LockBox_hook);  // D3DVolume_LockBox  // katamari-nx: N&B sub_8263ED58, signature 1.00 (next 0.86)  // wc14-nx: 7 = Katamari; signature lead; calls Lock3DSurface (Katamari sub_824D2620)
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263EA48, D3D_Lock3DSurface_hook);  // D3D_Lock3DSurface_Thunk  // katamari-nx: not hooked (D3D_Lock3DSurface_Thunk: as above)
 BANJO_RENUT_HOOK(sub_824492C8, D3DResource_AddRef_hook);  // D3DResource_AddRef  // katamari-nx: N&B sub_821D7DB0, signature 1.00 (next 0.78)  // wc14-nx: 29 = Katamari; 22 callers (Katamari sub_824DB550)
