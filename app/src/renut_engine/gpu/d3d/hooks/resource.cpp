@@ -159,7 +159,7 @@ void FreeHeader(u32 va) {
 // Resource data: XMemAlloc's physical path for its attributes (0x822346A8:
 // the alignment from bits 24-27, the protection from bits 28-29), then
 // XPhysicalAlloc (0x826F1FB8), which asks the kernel. 0 on failure.
-constexpr u32 kGameNoLargePagesVa = 0x8315DFE0;  // XPhysicalAlloc drops MEM_LARGE_PAGES while set (katamari-nx: 0x82DA3778->0x8315DFE0)
+constexpr u32 kGameNoLargePagesVa = 0x83C9BE84;  // XPhysicalAlloc drops MEM_LARGE_PAGES while set (wc14-nx: XPhysicalAlloc is 8246FF78 here, lwz -16764 of 0x83CA0000) (katamari-nx: 0x82DA3778->0x8315DFE0)
 
 u32 AllocPhysical(u32 size, u32 attributes) {
   static constexpr u32 kAlignment[16] = {4,    4,    4,     8,     16,    32,     64,     128,
@@ -188,7 +188,7 @@ void FreePhysical(u32 va) {
 
 // The GPU format table (word_82005200): per D3D format low 6 bits, bits per
 // pixel in the low byte, flags in the high one.
-constexpr u32 kFormatTable = 0x820FA9D0;  // katamari-nx: 0x82005200->0x820FA9D0
+constexpr u32 kFormatTable = 0x82018D58;  // katamari-nx: 0x82005200->0x820FA9D0  // wc14-nx: 0x820FA9D0->0x82018D58 (read at 82465B40)
 
 u16 FormatTableEntry(u32 format) {
   const auto *table = GuestPtr<const be_u16>(kFormatTable);
@@ -200,7 +200,7 @@ u32 FormatBitsPerPixel(u32 format) {
 }
 
 // The word at 0x82E108A0: set while a depth surface owns the HiZ memory.
-constexpr u32 kHiZOwnerVa = 0x8315E830;  // katamari-nx: 0x82E108A0->0x8315E830
+constexpr u32 kHiZOwnerVa = 0x83C9A618;  // wc14-nx: cleared by the surface destroy 82449E70 after FreeEdram 82452C70 (stw -23016 of 0x83CA0000) (katamari-nx: 0x82E108A0->0x8315E830)
 
 u32 LoadU32(u32 va) {
   const auto *p = GuestPtr<const be_u32>(va);

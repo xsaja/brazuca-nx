@@ -364,3 +364,21 @@ Two traps on the way:
 The configure on the Switch also needed an empty `renut_codegen` target (the generated cmake names it as a dependency;
 the cross build has no generator), and the post-codegen steps appended to it are PC-only.
 Result: app/out/switch/renut.nro, 143.8 MB, built 2026-12-06 21:56. Not run yet: Renut's hooks are still Katamari's.
+
+## The device layout at XDK 2.0.21250 (2026-12-06)
+
+Renut's device offsets (d3d.h, d3d_native.h, d3d_native_state.cpp, hooks/*.cpp, render/draw.h, backend/queued.cpp)
+moved from Beautiful Katamari's XDK 2.0.5632 to this game's 2.0.21250. asura-nx's XDK 2.0.20871 layout held at every
+field checked against this game's code (tools/wc14_hook_map/apply_layout.py and literal_port.py did the bulk; each
+inline literal was checked in the function it came from). Found here rather than taken from asura:
+- FenceNoWrite 0x55B4: SetFence 8244DB48 reads `lwz r10,21940(r11)` (asura's 0x55B0 is never read here).
+- Game data: global qword 0x83BC4700 (device constructor 8245A3B8), VdGlobalDevice slot 0x820008E4 (device init
+  8245A950, title process; 0x820008E0 is the system one), full viewport 0x8201A838 (BeginTiling / EndTiling),
+  XPhysicalAlloc's no-large-pages word 0x83C9BE84 (XPhysicalAlloc 8246FF78), HiZ owner 0x83C9A618 (surface destroy
+  82449E70).
+- -1 words {21968, 21972, 15340} (8245A950 / reset 8245A428) and a new empty list head at 24468 (both links at
+  device + 24468) that this XDK's init builds; Renut's CreateDevice now does the same.
+- No memexport: no D3D function touches the export fields 0x3650-0x3658, so BeginExport / EndExport stay unhooked and
+  the kSkipExport words are 0.
+- The static asserts caught two the scripts missed: the delta compare's read chunks (40 now) and draw.h's own
+  declaration range (0x3118). The whole banjo_renut_gpu library compiles for the Switch.
