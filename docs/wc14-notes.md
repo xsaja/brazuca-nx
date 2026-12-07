@@ -399,3 +399,14 @@ inline literal was checked in the function it came from). Found here rather than
   instruction. In the dispatcher the next instruction after the last decoder of each group is `mr r3,r4`, so r3 was dead
   after sub_837EBA80 and sub_837ED5E0 (the other decoders were saved by the next decoder reading r3). Fix:
   tail_calls.py --restore, run first in post_codegen.py; the tree processed again from the restored text.
+- Fourth run: players drawn; kits black; after the penalty test the screen stayed black (no crash). The render
+  thread spun in sub_824504B0, the XDK's wait on an occlusion query batch (sub_8244F910 fills its 32-byte blocks with
+  0xFFFFFEED; the GPU's ZPASS events would overwrite them). Fix: a hook answering every issued block with 1000 samples
+  passed before the wait (AnswerOcclusionBatch, d3d/hooks/state.cpp), as blur's GetData answer does.
+- The kits: the game draws each kit into a 1024x1024 k_8_8_8_8 target, resolves it and compresses the resolve on the
+  CPU (the crowd: 256x256; see "The black stands"). Renut kept resolves on the host, so the CPU compressed zeros.
+  wc14_resolve_readback_sizes (default "1024x1024,256x256") copies such resolves back to guest memory, and a D3D fence
+  completion waits for them (SettleExportsForFence). The log lists each resolve destination kind once ("[wc14] resolve
+  destination kind") and the first readbacks ("[wc14] resolve readback").
+- A key appended at the end of the toml falls under its last table ([input_p2]) and is not read: diagnostic keys go
+  near the top.

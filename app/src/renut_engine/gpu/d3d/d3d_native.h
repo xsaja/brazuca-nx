@@ -549,6 +549,10 @@ void EndExport(Device device, u32 index, u32 resource, u32 flags);
 // physical address as GetData forms it from a pointer of the query.
 u32 QueryBlockPhysical(u32 pointer);
 bool AnswerOcclusionQuery(u32 query);
+// wc14-nx (2026-12-07): the XDK 2.0.21250 occlusion query batch (2014 FIFA World Cup Brazil): its sample blocks (32
+// bytes each, `count` at +36, the stride at +32, the blocks' CPU address at +40) answered with 1000 samples passed
+// before the game's wait for them (sub_824504B0) spins on the 0xFFFFFEED sentinel that sub_8244F910 left there.
+bool AnswerOcclusionBatch(u32 batch);
 // Port 395 (Gears-NX, renut_occlusion_real): a port's D3DQuery_Issue hook (d3d/hooks/state.cpp RENUT_D3DQUERY_ISSUE_HOOK).
 void NoteOcclusionIssue(u32 query, u32 flags);
 // pgr3-nx (2026-12-01): the newest of a query's pairs the GPU has written, in guest samples (d3d/hooks/state.cpp).

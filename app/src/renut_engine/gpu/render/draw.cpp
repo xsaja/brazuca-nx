@@ -17,6 +17,7 @@
 #include <cfenv>  // ssasr-nx (2026-12-01): PushPreshaderLocked's rounding mode
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>  // wc14-nx: std::sscanf (wc14_resolve_readback_sizes)
 #include <cstring>
 #include <limits>
 #include <map>
@@ -11872,6 +11873,25 @@ void WaitForExportsLocked(u32 slots) {
 // every pending export brought to guest memory (submit and wait when they are this frame's). A GPU sync on every fence
 // while exports are pending, so off by default.
 void SettleExportsForFence() {
+  // wc14-nx (2026-12-07): a large resolve readback (the kits, the crowd) is in guest memory before the fence completes,
+  // whatever banjo_fence_waits_exports says: the CPU reads it after the fence. Its slot is waited (submitted and waited
+  // when it is the current one) and completed, as WaitForExportsLocked does for exports.
+  if (const u32 large = detail::LargeReadbackSlots()) {
+    std::lock_guard lock(State().mutex);
+    auto &s = State();
+    for (u32 k = 1; k <= kFramesInFlight; ++k) {  // oldest first
+      const u32 slot = (s.frame + k) % kFramesInFlight;
+      if (!(detail::LargeReadbackSlots() & (1u << slot)))
+        continue;
+      if (slot == s.frame)
+        detail::SubmitAndWaitLocked(s);
+      else
+        detail::WaitSlotLocked(s, slot);
+      detail::NoteLargeReadbacksSettled();
+      detail::CompleteMemExportsLocked(slot);
+    }
+    (void)large;
+  }
   static const bool on = REXCVAR_GET(banjo_fence_waits_exports);
   if (!on)
     return;
@@ -19886,6 +19906,135 @@ void CompleteSmallReadbacksLocked(uint32_t slot) {
   list.clear();
 }
 
+// wc14-nx (2026-12-07; the user: the kits came out black on the Switch). The game draws each kit on the GPU into a
+// 1024x1024 k_8_8_8_8 target, resolves it, then reads the resolve on the CPU and compresses it into the kit texture;
+// the crowd in the stands is the same with a 256x256 one (docs/wc14-notes.md, "The black stands": the PC build's
+// readback_resolve_filter=k_8_8_8_8:0x400000,k_8_8_8_8:0x40000). Renut kept resolves on the host, so the CPU
+// compressed zeros (black shirts). A resolve into a 2D 8_8_8_8 texture of one of these sizes (at 1x) is now also copied
+// back to its guest memory as ssasr_resolve_readback_small does, and a D3D fence the game waits for brings it there first
+// (SettleExportsForFence): the 360's CPU reads a resolve after a fence or a block until idle. "" = none.
+REXCVAR_DEFINE_STRING(wc14_resolve_readback_sizes, "1024x1024,256x256", "wc14-nx/GPU",
+                      "Resolves into 2D 8_8_8_8 textures of these sizes (WxH, comma-separated) are also copied back to "
+                      "guest memory, where the CPU reads them (the kits and the crowd). Empty: none")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+struct LargeReadback {
+  u32 guest_pa, width, height, row_texels, desc0, desc1;
+  plume::RenderBuffer *buffer;
+};
+constexpr u32 kLargeReadbackCount = 8;  // a slot's at most (kits: a few a team)
+std::vector<LargeReadback> g_large_readbacks[kFramesInFlight];
+std::vector<std::pair<u32, plume::RenderBuffer *>> g_large_readback_pool[kFramesInFlight];  // bytes, buffer: kept
+uint64_t g_large_readbacks_done = 0, g_large_readbacks_settled = 0;
+std::atomic<u32> g_large_readback_slots{0};  // slots with a queued one (any thread reads it)
+bool LargeReadbackSize(u32 width, u32 height) {
+  static const std::vector<std::pair<u32, u32>> sizes = [] {
+    std::vector<std::pair<u32, u32>> out;
+    const std::string text = REXCVAR_GET(wc14_resolve_readback_sizes);
+    size_t at = 0;
+    while (at < text.size()) {
+      size_t end = text.find(',', at);
+      if (end == std::string::npos)
+        end = text.size();
+      unsigned w = 0, h = 0;
+      if (std::sscanf(text.substr(at, end - at).c_str(), " %ux%u", &w, &h) == 2 && w && h)
+        out.emplace_back(w, h);
+      at = end + 1;
+    }
+    return out;
+  }();
+  for (const auto &[w, h] : sizes)
+    if (w == width && h == height)
+      return true;
+  return false;
+}
+bool LargeReadbackDestination(const HostTexture *d) {
+  return d && d->texture && d->dimension == TextureDimension::Tex2D && !d->stacked &&
+         d->guest_format == GpuTextureFormat::Fmt8_8_8_8 && d->host_format == plume::RenderFormat::R8G8B8A8_UNORM &&
+         d->scale.Factor() == 1.0f && d->base_page && !d->handed_from && !d->held_current &&
+         LargeReadbackSize(d->width, d->height);
+}
+void QueueLargeReadbackLocked(VideoState &s, HostTexture *dest) {
+  std::vector<LargeReadback> &list = g_large_readbacks[s.frame];
+  const u32 guest_pa = dest->base_page << 12;
+  if (list.size() >= kLargeReadbackCount)
+    return;
+  const u32 row_texels = (dest->width + 63u) & ~63u;  // 256-byte rows
+  const u32 bytes = row_texels * 4u * dest->height;
+  plume::RenderBuffer *buffer = nullptr;
+  std::vector<std::pair<u32, plume::RenderBuffer *>> &pool = g_large_readback_pool[s.frame];
+  for (auto &entry : pool) {
+    if (entry.first != bytes)
+      continue;
+    bool busy = false;
+    for (const LargeReadback &r : list)
+      busy |= r.buffer == entry.second;
+    if (!busy) {
+      buffer = entry.second;
+      break;
+    }
+  }
+  if (!buffer) {
+    buffer = s.device->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(bytes)).release();
+    if (!buffer)
+      return;
+    pool.emplace_back(bytes, buffer);
+  }
+  TransitionTextureLocked(dest, plume::RenderTextureLayout::COPY_SOURCE);
+  const plume::RenderBox box(0, 0, int32_t(dest->width), int32_t(dest->height));
+  s.command_list->copyTextureRegion(
+      plume::RenderTextureCopyLocation::PlacedFootprint(buffer, plume::RenderFormat::R8G8B8A8_UNORM, dest->width,
+                                                         dest->height, 1, row_texels, 0),
+      plume::RenderTextureCopyLocation::Subresource(dest->texture.get()), 0, 0, 0, &box);
+  TransitionTextureLocked(dest, plume::RenderTextureLayout::SHADER_READ);
+  // A later resolve into the same memory in this frame lands after the earlier one (the list's order): its content wins.
+  list.push_back({guest_pa, dest->width, dest->height, row_texels, dest->desc[0], dest->desc[1], buffer});
+  g_large_readback_slots.fetch_or(1u << s.frame);
+  g_bound.framebuffer = nullptr;  // the copy ends any render pass
+}
+void CompleteLargeReadbacksLocked(uint32_t slot) {
+  std::vector<LargeReadback> &list = g_large_readbacks[slot];
+  g_large_readback_slots.fetch_and(~(1u << slot));
+  for (const LargeReadback &r : list) {
+    const plume::RenderRange range(0, uint64_t(r.row_texels) * 4u * r.height);
+    const auto *data = static_cast<const u8 *>(r.buffer->map(0, &range));
+    u8 *guest = GuestPhysicalPtr<u8>(r.guest_pa);
+    if (!data || !guest) {
+      if (data)
+        r.buffer->unmap();
+      continue;
+    }
+    const u32 pitch = std::max<u32>(((r.desc0 >> 22) & 0x1FFu) * 32u, r.width);
+    const bool tiled = (r.desc0 >> 31) != 0;
+    const u32 endian = (r.desc1 >> 6) & 3u;
+    for (u32 y = 0; y < r.height; ++y) {
+      const u8 *row = data + uint64_t(y) * r.row_texels * 4u;
+      for (u32 x = 0; x < r.width; ++x) {
+        u32 v;
+        std::memcpy(&v, row + x * 4u, 4);
+        switch (endian) {
+        case 1: v = ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu); break;  // 8in16
+        case 2: v = __builtin_bswap32(v); break;                                // 8in32
+        case 3: v = (v << 16) | (v >> 16); break;                               // 16in32
+        default: break;
+        }
+        const u32 at = tiled ? TiledOffset2D(x, y, pitch, 2) : (y * pitch + x) * 4u;
+        std::memcpy(guest + at, &v, 4);
+      }
+    }
+    r.buffer->unmap();
+    if (g_large_readbacks_done++ < 16 || (g_large_readbacks_done & 0xFF) == 0) {
+      const u32 cx = r.width / 2, cy = r.height / 2;
+      u32 center;
+      std::memcpy(&center, guest + (tiled ? TiledOffset2D(cx, cy, pitch, 2) : (cy * pitch + cx) * 4u), 4);
+      RGPU_INFO("[wc14] resolve readback {}: {}x{} 8_8_8_8 to guest {:08X} ({}, pitch {}, endian {}), centre texel "
+                "{:08X} as stored; {} brought by a fence wait so far (wc14_resolve_readback_sizes)",
+                g_large_readbacks_done, r.width, r.height, r.guest_pa, tiled ? "tiled" : "linear", pitch, endian,
+                center, g_large_readbacks_settled);
+    }
+  }
+  list.clear();
+}
+
 bool ReadbackDestination(const HostTexture *dest) {
   return banjo::renut_gpu::ResolveReadbackOn() && dest && dest->width == 1 && dest->height == 1 &&
          dest->host_format == plume::RenderFormat::R32_FLOAT;
@@ -19894,6 +20043,24 @@ bool ReadbackDestination(const HostTexture *dest) {
 void QueueResolveReadbackLocked(VideoState &s, HostTexture *dest, uint32_t slice, uint32_t z, u32 level) {
   if (!slice && !z && !level && SmallReadbackDestination(dest)) {  // ssasr-nx (2026-11-28)
     QueueSmallReadbackLocked(s, dest);
+    return;
+  }
+  if (dest && !slice && !z && !level) {
+    // wc14-nx (2026-12-07): each distinct resolve destination (size, guest format, host format) once, as the PC build's
+    // readback_resolve_log listed them: the list to find another resolve the CPU reads (the PC bisected the stands so).
+    static std::vector<uint64_t> seen;
+    const uint64_t key = uint64_t(dest->width) << 40 | uint64_t(dest->height) << 24 | u32(dest->guest_format) << 8 |
+                         (u32(dest->host_format) & 0xFF);
+    if (seen.size() < 256 && std::find(seen.begin(), seen.end(), key) == seen.end()) {
+      seen.push_back(key);
+      RGPU_INFO("[wc14] resolve destination kind {}: {}x{} guest format {} host format {} (guest {:08X}, {}{}){}",
+                seen.size(), dest->width, dest->height, u32(dest->guest_format), u32(dest->host_format),
+                dest->base_page << 12, (dest->desc[0] >> 31) ? "tiled" : "linear",
+                dest->scale.Factor() == 1.0f ? "" : ", scaled", LargeReadbackDestination(dest) ? "; read back" : "");
+    }
+  }
+  if (!slice && !z && !level && LargeReadbackDestination(dest)) {  // wc14-nx (2026-12-07): the kits, the crowd
+    QueueLargeReadbackLocked(s, dest);
     return;
   }
   if (!ReadbackDestination(dest) || !dest->texture || slice || z || level || !dest->base_page)
@@ -19960,8 +20127,12 @@ void QueueResolveReadbackLocked(VideoState &s, HostTexture *dest, uint32_t slice
   g_bound.framebuffer = nullptr;  // the copy ends any render pass
 }
 
+uint32_t LargeReadbackSlots() { return g_large_readback_slots.load(); }
+void NoteLargeReadbacksSettled() { ++g_large_readbacks_settled; }
+
 void CompleteResolveReadbacksLocked(uint32_t slot) {
   CompleteSmallReadbacksLocked(slot);  // ssasr-nx (2026-11-28)
+  CompleteLargeReadbacksLocked(slot);  // wc14-nx (2026-12-07)
   std::vector<ResolveReadback> &list = g_resolve_readbacks[slot];
   if (list.empty())
     return;

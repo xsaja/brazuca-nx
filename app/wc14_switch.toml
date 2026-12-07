@@ -12,8 +12,8 @@ frame_cap = "Off"
 user_language = 1
 
 
-# Face buttons by position, as on an Xbox pad (bottom = A). false = by letter.
-input_xbox_layout = true
+# Face buttons by letter, as on the Switch (A is A, X is X; wc14-nx 2026-12-07, the user's choice). true = by position, as on an Xbox pad (bottom = A).
+input_xbox_layout = false
 
 # Single Joy-Cons are held sideways, one per player.
 input_joycon_sideways = true

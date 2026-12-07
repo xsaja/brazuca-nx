@@ -837,7 +837,45 @@ bool AnswerOcclusionQuery(u32 query) {
   }
   return answered;
 }
+
+// wc14-nx (2026-12-07; the fourth Switch run: black after the penalty test, before the match). The game's occlusion
+// query batch: sub_8244F910 fills its blocks with the 0xFFFFFEED sentinel (count at +24 times the stride at +32, from
+// the address at +40), the GPU's ZPASS events write each block, and sub_824504B0 locks the batch and spins until the
+// last issued block (+36 of them) holds no sentinel at +16 and +28. Under Renut no GPU packet runs: the render thread
+// spun there for good. Every issued block answered as the reference's GPU does (AnswerOcclusionQuery's answer: the block
+// zeroed, Total_A and ZPass_A = 1000, little-endian), before the game's own wait runs.
+bool AnswerOcclusionBatch(u32 batch) {
+  if (!banjo::renut_gpu::OcclusionQueriesOn())
+    return false;
+  u8 *b = GuestPtr<u8>(batch);
+  if (!b)
+    return false;
+  const u32 stride = QueryBe(b + 32), count = QueryBe(b + 36), base = QueryBe(b + 40);
+  if (!base || stride < 32 || stride > 256 || count == 0 || count > 4096)
+    return false;
+  for (u32 i = 0; i < count; ++i) {
+    u8 *block = GuestPtr<u8>(base + i * stride);
+    if (!block)
+      return false;
+    std::memset(block, 0, 32);
+    QueryLe(block + 0, kQueryFakeSamples);   // Total_A
+    QueryLe(block + 16, kQueryFakeSamples);  // ZPass_A
+  }
+  static uint32_t logged = 0;
+  if (logged++ < 4)
+    RGPU_INFO("[wc14] occlusion query batch {:08X}: {} block(s) at {:08X} answered with {} samples passed "
+              "(blur_renut_occlusion_queries)", batch, count, base, kQueryFakeSamples);
+  return true;
+}
 }  // namespace renut::gpu::native
+
+// wc14-nx (2026-12-07): the batch's wait (sub_824504B0, its only caller sub_83611E18) after the answer above.
+REX_IMPORT(__imp__sub_824504B0, wc14_occlusion_batch_wait_original, void(u32));
+static void wc14_occlusion_batch_wait(u32 batch) {
+  ::renut::gpu::native::AnswerOcclusionBatch(batch);
+  wc14_occlusion_batch_wait_original(batch);
+}
+BANJO_RENUT_HOOK(sub_824504B0, wc14_occlusion_batch_wait);
 
 // blur-nx (2026-11-10/11, port 76; its key 213): D3DQuery_GetData(query, data, size, flags) at the game's own address:
 // the answer above, then the game's GetData (its __imp__), whose result the game gets. Under the emulated renderer the

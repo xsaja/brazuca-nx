@@ -48,6 +48,10 @@ std::string LatencyTrimReport();  // atomics: any thread
 // Once a slot's lists have finished: writes the results of its memexport
 // draws to guest memory (draw.cpp).
 void CompleteMemExportsLocked(uint32_t slot);
+// wc14-nx (2026-12-07, wc14_resolve_readback_sizes; draw.cpp): the slots with a large resolve readback queued (a bit
+// each), and the count of those a fence wait brought to guest memory.
+uint32_t LargeReadbackSlots();
+void NoteLargeReadbacksSettled();
 // ssasr-nx (2026-12-01, ssasr_present_compute_check; backend/present.cpp): the slot's frame has run: its check compared.
 void CompletePresentCheckLocked(VideoState &s, uint32_t slot);
 
