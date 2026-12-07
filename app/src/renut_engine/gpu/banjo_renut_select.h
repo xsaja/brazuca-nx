@@ -62,8 +62,11 @@ static_assert(offsetof(PPCContext, f31) - offsetof(PPCContext, f14) == 17 * size
 // katamari-nx (2026-10-30): Renut's hooks are written at N&B's addresses. Until each is moved to Beautiful Katamari's
 // function (docs/katamari-notes.md, "Renut's renderer at Katamari's addresses"), KATAMARI_RENUT_HOOKS = 0 compiles the
 // handlers but overrides no guest function: an N&B address is an unrelated function in this game.
+// wc14-nx (2026-12-06): on. Every bound hook is at this game's function (tools/wc14_hook_map, docs/wc14-notes.md), the rest
+// BANJO_RENUT_UNHOOKED_*; the device layout is XDK 2.0.21250's. banjo_renderer = "emulated" still runs the game's own
+// Direct3D under each hook.
 #ifndef KATAMARI_RENUT_HOOKS
-#define KATAMARI_RENUT_HOOKS 0
+#define KATAMARI_RENUT_HOOKS 1
 #endif
 // katamari-nx: a hook tools/renut_hook_remap_katamari.py could not place in this game (no counterpart in XDK 2.0.5632,
 // or not proven): the handler compiles, nothing is registered.
