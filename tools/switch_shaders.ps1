@@ -68,8 +68,27 @@ try {
     & $py tools\deko3d_shader_package.py --glsl (Join-Path $work "glsl_opt") --out $pkg
     if ($LASTEXITCODE -ne 0) { throw "deko3d_shader_package.py failed" }
     if (-not $NoCentroid) {
+        # wc14-nx (2026-12-07): the PC tree's table first, from this same dump. Its ninja step watches XenosRecomp and its
+        # scripts, not the dump folder, so it is removed to be made again; without this the Switch table was the PC
+        # build's old one (empty here) and every draw was dropped ("no host shader": the second Switch run, all black).
+        $pcTable = Join-Path $root "app\out\pc\renut_gpu\shader_cache.cpp"
+        if (Test-Path $pcTable) { Remove-Item -Force $pcTable }
+        $vsRoot = @("C:\Program Files\Microsoft Visual Studio\18\Community",
+                    "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools") | Where-Object { Test-Path $_ } |
+                  Select-Object -First 1
+        $env:PATH = "$vsRoot\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" +
+                    "$vsRoot\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;$env:PATH"
+        & ninja -C (Join-Path $root "app\out\pc") renut_gpu/shader_cache.cpp
+        if ($LASTEXITCODE -ne 0) { throw "the PC tree's shader table (ninja renut_gpu/shader_cache.cpp) failed" }
         & $py tools\renut_switch_shader_cache.py --pc app\out\pc
         if ($LASTEXITCODE -ne 0) { throw "renut_switch_shader_cache.py failed" }
+        # wc14-nx: the table must hold every shader of the dump (one entry line each), or the NRO draws nothing.
+        $want = (Get-ChildItem $dump -Filter *.bin).Count
+        $text = Get-Content (Join-Path $root "app\out\renut_switch\shader_cache_switch.cpp") -Raw
+        $block = [regex]::Match($text, 'g_shaderCacheEntries\[\]\s*=\s*\{(.*?)\n\};', 'Singleline').Groups[1].Value
+        $have = ([regex]::Matches($block, '(?m)^\s*\{ 0x')).Count
+        Write-Host "shader table: $have entries for $want shaders in the dump"
+        if ($have -ne $want) { throw "the Switch shader table has $have entries for $want shaders: the NRO would drop their draws" }
     }
 } finally { Pop-Location; Remove-Item Env:\BANJO_CENTROID -ErrorAction SilentlyContinue }
 Get-ChildItem (Join-Path $root $pkg) | Select-Object Name, Length
