@@ -382,3 +382,20 @@ inline literal was checked in the function it came from). Found here rather than
   the kSkipExport words are 0.
 - The static asserts caught two the scripts missed: the delta compare's read chunks (40 now) and draw.h's own
   declaration range (0x3118). The whole banjo_renut_gpu library compiles for the Switch.
+
+## The Switch runs of 2026-12-07: lock forms, the empty shader table, the tail calls
+
+- First run, a crash: the D3D lock functions take an extra unused argument at this XDK (r4); the `_unused` hook forms
+  are bound (hooks/resource.cpp).
+- Second run, all black: the Switch shader table was copied from the PC tree's stale one (no entries), so every draw
+  had "no host shader". tools/switch_shaders.ps1 now makes the PC table again from the dump and stops unless it has one
+  entry per shader (455).
+- Third run: the menus drawn at 60 fps, but no players in the team select, and a crash loading the penalty test
+  (guest read at 0x53DF98C0 in sub_837ED5E0, called by the animation channel loop sub_837F28C8 through the decoder
+  dispatcher sub_837F2498). The decoder's bit position, its return value (`add r3,r11,r4`), had been left out as a
+  dead write by tools/dead_ctx_defs.py, so the next channel read with r4 = 0x821D2B00 (a constant table's address).
+  The cause: post_codegen.py had been run a second time over a processed tree, and tools/tail_calls.py, its last step,
+  had no restore: the analyses read `REX_MUSTTAIL return sub_X(ctx, base);` as a call falling through to the next
+  instruction. In the dispatcher the next instruction after the last decoder of each group is `mr r3,r4`, so r3 was dead
+  after sub_837EBA80 and sub_837ED5E0 (the other decoders were saved by the next decoder reading r3). Fix:
+  tail_calls.py --restore, run first in post_codegen.py; the tree processed again from the restored text.

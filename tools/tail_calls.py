@@ -56,11 +56,50 @@ def rewrite(text):
     return '\n'.join(out), n
 
 
+# wc14-nx (2026-12-07): the rewrite taken back out. post_codegen.py runs this first, with the other steps' --restore:
+# on a tree processed before, the analyses above it (tools/dead_ctx_defs.py, leaf_dead_stores.py's parse_function)
+# read `REX_MUSTTAIL return sub_X(ctx, base);` as a call that falls through to the next line, not as a tail call. A
+# rerun of post_codegen (the hooks switched on) then left out the return value of the two animation decoders reached
+# only by tail calls (sub_837EBA80, sub_837ED5E0: their `add r3,r11,r4` was dead to it): the next channel read at a
+# guest address 256 MB past its data (the third Switch run's crash at the penalty test), and the players' poses were
+# garbage (no players drawn in the menus).
+UNDO = re.compile(r'^(\t+)REX_MUSTTAIL return (\S+)\(ctx, base\);$')
+
+
+def restore(text):
+    out, n = [], 0
+    for line in text.split('\n'):
+        m = UNDO.match(line)
+        if m:
+            out += [f'{m.group(1)}{m.group(2)}(ctx, base);', f'{m.group(1)}return;']
+            n += 1
+        else:
+            out.append(line)
+    return '\n'.join(out), n
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True)
     ap.add_argument('--check', action='store_true', help='count only, write nothing')
+    ap.add_argument('--restore', action='store_true', help='take the guaranteed tail calls back out')
     a = ap.parse_args()
+    if a.restore:
+        total = files = 0
+        for path in sorted(glob.glob(os.path.join(a.gen, 'renut_recomp.*.cpp'))):
+            raw = open(path, 'rb').read()
+            if b'REX_MUSTTAIL return ' not in raw:
+                continue
+            crlf = b'\r\n' in raw
+            new, n = restore(raw.decode('utf-8').replace('\r\n', '\n'))
+            if n:
+                total += n
+                files += 1
+                if not a.check:
+                    open(path, 'wb').write((new.replace('\n', '\r\n') if crlf else new).encode('utf-8'))
+        print(f'tail_calls: {total} guaranteed tail calls taken back out in {files} files'
+              + (' (check only)' if a.check else ''))
+        return 0
     if os.environ.get('BANJO_GEN_TAIL_CALLS') == '0':
         print('tail_calls: off (BANJO_GEN_TAIL_CALLS=0)')
         return 0
