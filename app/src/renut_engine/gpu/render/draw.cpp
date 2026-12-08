@@ -17586,14 +17586,16 @@ void S4CaptureDrawLocked(const GuestDevice &device, const DrawCall &call, const 
     char magic[4];
     u32 draw, device_bytes, constants_bytes, shared_bytes, key_bytes;
     uint64_t vs, ps;
-  } head = {{'S', '4', 'D', 'R'}, n, d3d::kDeviceAllocSize, 4096, u32(sizeof(SharedConstants)), u32(sizeof(PipelineKey)),
+  // wc14-nx (2026-12-07, the first L3 + R3 capture crashed in this put): the draw's device is the queued snapshot, only
+  // kDeviceSnapshotSize bytes long (0x3320 against the device's 0x6080); reading kDeviceAllocSize ran past its buffer.
+  } head = {{'S', '4', 'D', 'R'}, n, d3d::kDeviceSnapshotSize, 4096, u32(sizeof(SharedConstants)), u32(sizeof(PipelineKey)),
             vs ? vs->hash : 0, ps ? ps->hash : 0};
   const auto put = [](const void *p, size_t bytes) {
     const auto *b = static_cast<const u8 *>(p);
     s4cap::g_records.insert(s4cap::g_records.end(), b, b + bytes);
   };
   put(&head, sizeof(head));
-  put(device.Bytes(0), d3d::kDeviceAllocSize);
+  put(device.Bytes(0), d3d::kDeviceSnapshotSize);
   for (u32 r = 0; r < 256; ++r)
     put(vs_constants.Register(r), 16);
   for (u32 r = 0; r < 256; ++r)

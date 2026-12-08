@@ -424,3 +424,8 @@ inline literal was checked in the function it came from). Found here rather than
   shader misses (so no shader_capture folder: it is made only for a missing shader). The SD toml (copied from
   katamari's) pointed banjo_shader_misses at katamari-nx: now wc14-nx. Next: a frame capture of the black pitch
   (s4ep2_frame_capture with s4ep2_capture_combo, L3 + R3; tools/frame_capture_read.py).
+- Seventh run: L3 + R3 (the frame capture) crashed in S4CaptureDrawLocked: the draw record copied kDeviceAllocSize
+  (0x6080) bytes of the device, but the device a draw sees is the queued snapshot of kDeviceSnapshotSize (0x3320)
+  bytes; the copy ran off its buffer into unmapped memory. The record now holds the snapshot's size. Kits: the readbacks
+  are right per address (10AB8000 red, 196B5000 yellow at kit select), yet Venezuela's home shirt shows yellow: a
+  capture at kit select is the next step.
