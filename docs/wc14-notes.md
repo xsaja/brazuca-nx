@@ -410,3 +410,11 @@ inline literal was checked in the function it came from). Found here rather than
   destination kind") and the first readbacks ("[wc14] resolve readback").
 - A key appended at the end of the toml falls under its last table ([input_p2]) and is not read: diagnostic keys go
   near the top.
+- Fifth run: kits drawn but purple; after the skill game the frames stopped (the HUD over black, "PRESS START").
+  Kits: the resolve destination was made with view_swap_red_blue (swizzle ZYXW), so guest memory holds X and Z
+  exchanged; the large readback now swaps R and B for such a destination. Hang: the stall dump showed a worker
+  (XT#8FB) spinning in sub_824504B0 while holding the game's global lock (sub_82F66E68 enters it, sub_82F66E78 leaves
+  it), and the main thread waiting on that lock. That batch has a stride over 32: each query holds BEGIN and END
+  blocks of 32 bytes and the wait checks the stride's last one, which the first answer never wrote. The answer now
+  does what the reference's GPU does at each ZPD event: END blocks (the sentinel, or the stride's last block) zeroed
+  with 1000 samples passed, the others zeroed.

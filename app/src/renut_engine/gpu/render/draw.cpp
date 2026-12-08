@@ -19920,6 +19920,8 @@ REXCVAR_DEFINE_STRING(wc14_resolve_readback_sizes, "1024x1024,256x256", "wc14-nx
 struct LargeReadback {
   u32 guest_pa, width, height, row_texels, desc0, desc1;
   plume::RenderBuffer *buffer;
+  // The destination was made with view_swap_red_blue (swizzle X != X, e.g. ZYXW): guest memory holds X and Z exchanged.
+  bool swap_rb;
 };
 constexpr u32 kLargeReadbackCount = 8;  // a slot's at most (kits: a few a team)
 std::vector<LargeReadback> g_large_readbacks[kFramesInFlight];
@@ -19987,7 +19989,8 @@ void QueueLargeReadbackLocked(VideoState &s, HostTexture *dest) {
       plume::RenderTextureCopyLocation::Subresource(dest->texture.get()), 0, 0, 0, &box);
   TransitionTextureLocked(dest, plume::RenderTextureLayout::SHADER_READ);
   // A later resolve into the same memory in this frame lands after the earlier one (the list's order): its content wins.
-  list.push_back({guest_pa, dest->width, dest->height, row_texels, dest->desc[0], dest->desc[1], buffer});
+  list.push_back({guest_pa, dest->width, dest->height, row_texels, dest->desc[0], dest->desc[1], buffer,
+                  dest->view_swap_red_blue});
   g_large_readback_slots.fetch_or(1u << s.frame);
   g_bound.framebuffer = nullptr;  // the copy ends any render pass
 }
@@ -20011,6 +20014,8 @@ void CompleteLargeReadbacksLocked(uint32_t slot) {
       for (u32 x = 0; x < r.width; ++x) {
         u32 v;
         std::memcpy(&v, row + x * 4u, 4);
+        if (r.swap_rb)
+          v = (v & 0xFF00FF00u) | ((v >> 16) & 0xFFu) | ((v & 0xFFu) << 16);
         switch (endian) {
         case 1: v = ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu); break;  // 8in16
         case 2: v = __builtin_bswap32(v); break;                                // 8in32

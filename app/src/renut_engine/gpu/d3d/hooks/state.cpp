@@ -853,18 +853,44 @@ bool AnswerOcclusionBatch(u32 batch) {
   const u32 stride = QueryBe(b + 32), count = QueryBe(b + 36), base = QueryBe(b + 40);
   if (!base || stride < 32 || stride > 256 || count == 0 || count > 4096)
     return false;
+  // The fifth Switch run (after the skill game): a batch with a stride over 32. Each query's stride holds 32-byte count
+  // blocks (BEGIN first, END last): the wait checks the last block of the stride, which only the first block's answer
+  // left holding the sentinel; that thread spun there holding the game's global lock (sub_82F66E68) and the main thread
+  // waited on it for good. As the reference's GPU at each ZPD event: an END block (the sentinel at ZPass_A or ZPass_B,
+  // or the stride's last block) zeroed with Total_A and ZPass_A = 1000, any other block zeroed.
+  constexpr u32 kFinished = 0xFFFFFEEDu;
+  u32 ends = 0;
   for (u32 i = 0; i < count; ++i) {
-    u8 *block = GuestPtr<u8>(base + i * stride);
-    if (!block)
-      return false;
-    std::memset(block, 0, 32);
-    QueryLe(block + 0, kQueryFakeSamples);   // Total_A
-    QueryLe(block + 16, kQueryFakeSamples);  // ZPass_A
+    for (u32 off = 0; off + 32 <= stride; off += 32) {
+      u8 *block = GuestPtr<u8>(base + i * stride + off);
+      if (!block)
+        return false;
+      const u32 zpass_a = QueryBe(block + 16), zpass_b = QueryBe(block + 20);
+      const bool end = off + 32 == stride || zpass_a == kFinished || zpass_b == kFinished ||
+                       __builtin_bswap32(zpass_a) == kFinished || __builtin_bswap32(zpass_b) == kFinished;
+      std::memset(block, 0, 32);
+      if (end) {
+        QueryLe(block + 0, kQueryFakeSamples);   // Total_A
+        QueryLe(block + 16, kQueryFakeSamples);  // ZPass_A
+        ++ends;
+      }
+    }
   }
   static uint32_t logged = 0;
-  if (logged++ < 4)
-    RGPU_INFO("[wc14] occlusion query batch {:08X}: {} block(s) at {:08X} answered with {} samples passed "
-              "(blur_renut_occlusion_queries)", batch, count, base, kQueryFakeSamples);
+  static u32 logged_strides[8] = {};
+  bool new_stride = true;
+  for (u32 s : logged_strides)
+    new_stride &= s != stride;
+  if (new_stride)
+    for (u32 &s : logged_strides)
+      if (!s) {
+        s = stride;
+        break;
+      }
+  if (logged++ < 4 || new_stride)
+    RGPU_INFO("[wc14] occlusion query batch {:08X}: {} query(ies) of stride {} at {:08X}, {} END block(s) answered "
+              "with {} samples passed (blur_renut_occlusion_queries)", batch, count, stride, base, ends,
+              kQueryFakeSamples);
   return true;
 }
 }  // namespace renut::gpu::native
