@@ -11872,10 +11872,10 @@ void WaitForExportsLocked(u32 slots) {
 // loading screens). On the render thread, before a fence completes (backend/render_thread.cpp QueueFenceCompletion):
 // every pending export brought to guest memory (submit and wait when they are this frame's). A GPU sync on every fence
 // while exports are pending, so off by default.
-void SettleExportsForFence() {
-  // wc14-nx (2026-12-07): a large resolve readback (the kits, the crowd) is in guest memory before the fence completes,
-  // whatever banjo_fence_waits_exports says: the CPU reads it after the fence. Its slot is waited (submitted and waited
-  // when it is the current one) and completed, as WaitForExportsLocked does for exports.
+// wc14-nx (2026-12-07): every queued large resolve readback (the kits, the crowd) brought to guest memory now: its slot
+// waited (submitted and waited when it is the current one) and completed, as WaitForExportsLocked does for exports. On
+// the render thread (a fence's completion, or the game thread's wait after such a resolve: D3DDevice_Resolve_hook).
+void SettleLargeReadbacks() {
   if (const u32 large = detail::LargeReadbackSlots()) {
     std::lock_guard lock(State().mutex);
     auto &s = State();
@@ -11892,6 +11892,11 @@ void SettleExportsForFence() {
     }
     (void)large;
   }
+}
+void SettleExportsForFence() {
+  // wc14-nx (2026-12-07): a large resolve readback is in guest memory before the fence completes, whatever
+  // banjo_fence_waits_exports says: the CPU reads it after the fence.
+  SettleLargeReadbacks();
   static const bool on = REXCVAR_GET(banjo_fence_waits_exports);
   if (!on)
     return;
@@ -19950,6 +19955,27 @@ bool LargeReadbackSize(u32 width, u32 height) {
     if (w == width && h == height)
       return true;
   return false;
+}
+// wc14-nx (2026-12-07, the eighth run's kit select capture): Venezuela's shirt texture (the CPU's compression of its
+// kit's 1024x1024 resolve at 10AB8000) held stale data, Colombia's (its resolve at 196B5000) was right; in the match a
+// team wore the previous kit composited through the same target. The game reads the resolve before any D3D fence
+// completes, so the fence's settle came too late. With this key the game thread waits, right after such a resolve,
+// until the render thread has run it and its readback is in guest memory (a GPU wait per kit, at loads only).
+REXCVAR_DEFINE_BOOL(wc14_resolve_readback_wait, true, "wc14-nx/GPU",
+                    "After a resolve read back by wc14_resolve_readback_sizes, the game thread waits until its data is "
+                    "in guest memory (the kits composited one after another through one target). false: only a D3D "
+                    "fence brings it")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+std::atomic<uint64_t> g_large_readback_waits{0};
+bool LargeReadbackResolveWaits(u32 width, u32 height) {
+  static const bool on = REXCVAR_GET(wc14_resolve_readback_wait);
+  return on && LargeReadbackSize(width, height);
+}
+void NoteLargeReadbackWait() {
+  const uint64_t n = g_large_readback_waits.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (n <= 4 || (n & 0xFF) == 0)
+    RGPU_INFO("[wc14] resolve readback wait {}: the game thread waited for a read-back resolve to reach guest memory "
+              "(wc14_resolve_readback_wait)", n);
 }
 bool LargeReadbackDestination(const HostTexture *d) {
   return d && d->texture && d->dimension == TextureDimension::Tex2D && !d->stacked &&

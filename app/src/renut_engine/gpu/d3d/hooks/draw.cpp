@@ -57,6 +57,17 @@ REXCVAR_DEFINE_BOOL(deadpool_up_min_vertex, true, "Banjo/Enhancements",
 
 using namespace renut::gpu;
 
+// wc14-nx (2026-12-07, wc14_resolve_readback_wait; render/draw.cpp): whether a resolve into a 2D 8_8_8_8 texture of
+// this size is read back and the game thread waits for it; the render thread's settle of every queued large readback;
+// the wait's count and log line. Declared here only (render/draw.h unchanged: fewer files rebuilt).
+namespace renut::gpu {
+namespace detail {
+bool LargeReadbackResolveWaits(u32 width, u32 height);
+void NoteLargeReadbackWait();
+}  // namespace detail
+void SettleLargeReadbacks();
+}  // namespace renut::gpu
+
 // A float argument also takes the GPR (or stack) slot of its position, which
 // the marshaling does not skip: the u32 after each double in the hooks'
 // parameters stands in for it.
@@ -361,6 +372,18 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
   }
   Resolve(device, flags, has_rect ? &rect : nullptr, dest_texture, dest_x, dest_y, dest_level,
           dest_slice, color_va, float(clear_z), clear_stencil, parameters);
+  // wc14-nx (2026-12-07, wc14_resolve_readback_wait; render/draw.cpp): a resolve the CPU reads back (the kits'
+  // 1024x1024, the crowd's 256x256, 8_8_8_8): the game thread waits until its data is in guest memory, before it reads.
+  if (dest_texture && !dest_level && !dest_slice && Active() && !IsRecordingCommandBuffer(device))
+    if (const auto *t = GuestPtr<const d3d::BaseTexture>(dest_texture)) {
+      const u32 w1 = t->Format.dword[1], w2 = t->Format.dword[2];
+      const u32 width = (w2 & 0x1FFFu) + 1, height = ((w2 >> 13) & 0x1FFFu) + 1;
+      if ((w1 & 0x3Fu) == 6 && detail::LargeReadbackResolveWaits(width, height)) {
+        render_thread::QueueUnlocked([] { SettleLargeReadbacks(); });
+        render_thread::Drain();
+        detail::NoteLargeReadbackWait();
+      }
+    }
 }
 
 // void D3DDevice_BeginTiling(D3DDevice*, DWORD Count, const D3DRECT *pTileRects,
