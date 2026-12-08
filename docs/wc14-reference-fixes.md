@@ -52,3 +52,33 @@ Renut keeps resolves host-side (the hand-over, the resolve textures), so it need
 - **memory_pools.cpp:** a larger XPhys4KPP pool (stadium mods). **catalogue_unlocks.cpp:** `sub_823D2A08` reads
   ENABLE_ALL_UNLOCKABLES / UNLOCK_ALL_UCC as 1 (the store's servers are gone).
 - **present_interval.cpp / frame_rate.cpp:** cutscenes and menus held at 30/40 fps lifted to 60.
+
+## Second pass (2026-12-08): the rest of pc/, the codegen config, the issues
+
+- **Function entries (pc/config/default.toml, default_pointers.toml):** 9 starts reached only by a thunk's tail jump,
+  the shared switch tail 0x83158E68 (end 0x83158ED4) and 327 entries reached only through pointers. Ours has all but
+  11: 0x8243DA64, 0x8246DED0, 0x8246F6A4, 0x8246F81C, 0x8394FAA0, 0x83969888, 0x8396C320, 0x839E98D0, 0x839E9C3C,
+  0x839E9D7C, 0x839EA45C. All are named only by the table at 0x822B1580-0x822B1960: SEH scope records ({count,
+  begin, end, handler, filter}), so these are __except filters and handlers, run only when an exception is raised. Low
+  priority; adding them to the codegen config costs a post_codegen.
+- **The frame limiter, sub_82366AB0(limiter, fps):** spins on the time base until the frame's deadline (targets 200 in
+  play and menus, 40 in cutscenes). Their hook sleeps until 0.5 ms before the deadline, and frame_rate_floor raises 40
+  to 60. Not hooked in ours: on the Switch the spin takes a core from the other game threads during cutscenes.
+- **The present interval, sub_82453028:** the game asks for interval 2 (30 fps) in cutscenes and many menus; their
+  present_interval_cap = 1 lifts it, present_late_tolerance = 100 flips a late frame at once. To check whether Renut's
+  Swap still goes through it.
+- **The ring wait sub_82451D98:** their sleep; ours is Renut's CBlocker_Check hook already.
+- **The ball in the final (9826b11):** ball 92 (Final Rio) needs the catalogue's servers, so it is invisible; they give
+  it ball 91's files (data/sceneassets/ball/ball_91*.rx3), making the game read loose files first
+  (`sub_8241B750`, "does this file exist", answers yes for loose_files_first).
+- **Catalogue unlocks (`sub_823D2A08`):** POW/ENABLE_ALL_UNLOCKABLES and UNLOCK_ALL_UCC read as 1.
+- **The first pad is player one (SDK 0041, issue #13):** Start pressed first on a second pad gave the sign-in popup and
+  no saves; the first pad to press a button becomes user 0. On the Switch: two Joy-Cons held apart are two pads.
+- **The invalid-call fatal with its callers (SDK 0005):** the back chain's saved LRs in the message. A help for our
+  run-4 crash (null call, lr 838D2B40).
+- **Game text and buttons (game_text.cpp, button_icons):** the console's name and the button glyphs rewritten in the
+  language files and UI archives (PlayStation icons on PC). On the Switch the same route could give Nintendo labels.
+- **Open issues there:** #33 "Jerseys are pink in the replay" (0.3.2): a red/blue swap in the replays' kits, as our
+  purple kits were; to watch for in our replays. #15 low shadow resolution.
+- **Not for us:** 0035 (single-precision FMA inline: an x86 SSE4.2 matter; on AArch64 fma is one instruction), the
+  D3D12 heaps, swap-chain and Intel patches, the launcher.
