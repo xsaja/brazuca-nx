@@ -1,0 +1,54 @@
+# The PC recompile's fixes, read against wc14-nx (2026-12-08)
+
+Source: github.com/HossEz/fifa-world-cup-2014-recompiled (152 commits, 0.1.0 of 2026-10-17 to 0.3.2 of 2026-11-25),
+its `pc/fixes/*.cpp` and `patches/rexglue-sdk/0001-0046`. Read for what the game needs, not copied. Every function
+address it hooks exists at the same address in our default.xex (checked in app/generated).
+
+## Graphics: what the CPU reads from the GPU (pc/fixes/gpu_memcpy.cpp)
+
+The game renders on the GPU, resolves to memory and then *copies the result on the CPU* in three places. On the console
+the GPU wrote guest memory; on an emulator or a host renderer the newest data stays on the GPU. Their fix: track which
+physical pages a resolve made "GPU-newer" (patch 0001, gpu-resident resolve data) and, at these three functions, get the
+data into guest memory first.
+
+| Function | What it is | Their handling | Our symptom |
+|---|---|---|---|
+| `sub_82431150` | the CRT memcpy (5,300 call sites). FIFA copies "kit composites, shadow/stadium maps and mip chains" out of resolve destinations into the buffers the GPU later samples | if the source is GPU-newer and the destination is physical memory: the copy is done in GPU memory (ordered before the next GPU commands); otherwise the original | Switch: the stadium's DXT5 maps all zero, the pitch and stands black. PC and Switch: objects black from afar and coloured up close (the small mips are such copies) |
+| `sub_8242FE00` | XGUntileSurface: untiles a resolved surface on the CPU in 16-byte memcpys (the kits, 32-row strips) | read the whole GPU-newer run back once at the first strip | the kits: ours by wc14_resolve_readback_sizes plus the game-thread wait (a74c63c0) |
+| `sub_82FDD188` | samples one pixel of a GPU-rendered tiled RGBA8 surface (the crowd colours), to RGB565 | read the run of GPU-newer pages back at the first call | PC (Renut): the stands empty, "black fans without this" |
+
+Related SDK patches: 0001 (the page tracking: kAdaptive readback, IsGpuMemoryNewer, CopyGpuMemory, ReadbackGpuMemory),
+0009/0016/0040 (a scaled resolve also written, downscaled and averaged, to guest memory before such reads), 0033
+(early readbacks: a kit read back right after it is built, not after all queued work).
+
+### For Renut
+Renut keeps resolves host-side (the hand-over, the resolve textures), so it needs the same three pieces:
+1. A GPU-newer page map: a bit per 4 KB physical page, set by a resolve whose destination is not read back, cleared
+   when it is read back or the CPU writes the page (the store cards already see CPU writes).
+2. A readback on demand of the resolve(s) covering a range (render thread: the host texture to guest memory, tiled,
+   with the endian swap and R/B swap): LargeReadback generalised from 8_8_8_8 of two sizes to every resolve format
+   the game uses here (8_8_8_8, 8, the 2048x2048 format 15 one), the game thread waiting as in a74c63c0.
+3. Hooks at the three functions: the memcpy one with a cheap test first (any GPU-newer bit in the source's pages),
+   the other two reading back the run at their first call. Then wc14_resolve_readback_sizes can go (every resolve is
+   read back only when the CPU actually reads it).
+
+## Graphics: other fixes
+- **Async shader compilation (0.1.1, 92c97d8):** a draw skipped while its pipeline compiled left a texture the game
+  renders once (the ground outside the stadium) black for the whole run. Renut on deko3d gives a draw the generic
+  variant meanwhile (drawn, not skipped): to check that nothing renders once and is never drawn.
+- **0039 shadow slope bias:** depth-only draws without a bias of their own (the player shadow map) get a slope bias of
+  2 px: no streaks of self-shadow across faces and shirts.
+- **0014 MSAA clears** drawn single-sample; **0029-0031/0036** direct resolves from the render target (performance;
+  0036: an 8888 target read through a view of its own format, which Intel's driver required).
+
+## CPU and system
+- **boot_race_fixes.cpp:** `sub_836CE548` deletes an object through the allocator at 0x83D568F4 before a loading thread
+  has set it up (null vtable call just before PRESS START; our crash in run xy1, lr 836CE5AC, is this one).
+  `sub_8235BD88` allocates from heap 0 before the thread `sub_82359B58` made the heap table (null call ~45 s into boot
+  on slow machines): it now waits for that thread. Possibly our run-4 crash (null call ~18 s in).
+- **lua_errors.cpp:** setjmp/longjmp on the host (ours: done in codegen, renut_config.toml).
+- **0012 vpkd3d128 with vD == vB** (mouths stuck, eyes not blinking): ours has it (vPackSrc, 34 uses).
+- **ring_wait_sleep.cpp:** `sub_82451D98`, the GPU ring wait's spin: a short sleep (heat, a spare core).
+- **memory_pools.cpp:** a larger XPhys4KPP pool (stadium mods). **catalogue_unlocks.cpp:** `sub_823D2A08` reads
+  ENABLE_ALL_UNLOCKABLES / UNLOCK_ALL_UCC as 1 (the store's servers are gone).
+- **present_interval.cpp / frame_rate.cpp:** cutscenes and menus held at 30/40 fps lifted to 60.
