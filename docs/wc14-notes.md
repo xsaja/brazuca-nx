@@ -418,3 +418,9 @@ inline literal was checked in the function it came from). Found here rather than
   blocks of 32 bytes and the wait checks the stride's last one, which the first answer never wrote. The answer now
   does what the reference's GPU does at each ZPD event: END blocks (the sentinel, or the stride's last block) zeroed
   with 1000 samples passed, the others zeroed.
+- Sixth run (877efc72): through the skill game into the match (the batch of stride 64 answered, 2 END blocks). Kits
+  coloured (navy, grey, red, yellow centre texels). Open: the pitch black under white lines and the stadium dark
+  (players lit), cutscenes 21-26 fps (GPU 18-37 ms, render thread 17-26 ms), the match 43-54 fps (GPU 11 ms). No
+  shader misses (so no shader_capture folder: it is made only for a missing shader). The SD toml (copied from
+  katamari's) pointed banjo_shader_misses at katamari-nx: now wc14-nx. Next: a frame capture of the black pitch
+  (s4ep2_frame_capture with s4ep2_capture_combo, L3 + R3; tools/frame_capture_read.py).
