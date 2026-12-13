@@ -98,6 +98,7 @@ extern "C" char *fake_heap_end;  // libnx: the end of the malloc heap
 #include <plume_deko3d.h>  // banjo-nx (2026-10-17): Deko3DBindMemExport
 #endif
 #include "renut_engine/gpu/banjo_renut_record.h"  // banjo-nx (package 28b)
+#include "renut_engine/gpu/wc14_cpu_reads.h"  // wc14-nx (2026-12-13): NoteResolveExecuted
 #include <rex/cvar.h>
 // asura-nx (v1.0.2): a whole depth clear to 1.0 clears only the box drawn since the last one, and a whole float-only
 // depth resolve into a texture of the same size draws only the union of the last two boxes (shadow maps). NOT exact: a
@@ -19973,22 +19974,43 @@ REXCVAR_DEFINE_BOOL(wc14_resolve_readback_wait, true, "wc14-nx/GPU",
                     "fence brings it")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 std::atomic<uint64_t> g_large_readback_waits{0};
+// wc14-nx (2026-12-13): KeepForLargeReadback, NoteLargeReadbackSkipRead / WaitEmpty below; the wait's log line.
+std::atomic<uint64_t> g_large_readback_kept{0}, g_large_readback_skip_reads{0}, g_large_readback_waits_empty{0};
 bool LargeReadbackResolveWaits(u32 width, u32 height) {
   static const bool on = REXCVAR_GET(wc14_resolve_readback_wait);
   return on && LargeReadbackSize(width, height);
 }
 void NoteLargeReadbackWait() {
   const uint64_t n = g_large_readback_waits.fetch_add(1, std::memory_order_relaxed) + 1;
-  if (n <= 4 || (n & 0xFF) == 0)
+  if (n <= 16 || (n & 0x3F) == 0)
     RGPU_INFO("[wc14] resolve readback wait {}: the game thread waited for a read-back resolve to reach guest memory "
-              "(wc14_resolve_readback_wait)", n);
+              "(wc14_resolve_readback_wait); {} found nothing queued, {} readbacks done, {} hand-overs refused, {} "
+              "skipped resolves read back", n, g_large_readback_waits_empty.load(std::memory_order_relaxed),
+              g_large_readbacks_done, g_large_readback_kept.load(std::memory_order_relaxed),
+              g_large_readback_skip_reads.load(std::memory_order_relaxed));
 }
-bool LargeReadbackDestination(const HostTexture *d) {
+// wc14-nx (2026-12-13): a destination read back by its size, whether or not a resolve is left in a target's image now.
+bool LargeReadbackCandidate(const HostTexture *d) {
   return d && d->texture && d->dimension == TextureDimension::Tex2D && !d->stacked &&
          d->guest_format == GpuTextureFormat::Fmt8_8_8_8 && d->host_format == plume::RenderFormat::R8G8B8A8_UNORM &&
-         d->scale.Factor() == 1.0f && d->base_page && !d->handed_from && !d->held_current &&
-         LargeReadbackSize(d->width, d->height);
+         d->scale.Factor() == 1.0f && d->base_page && LargeReadbackSize(d->width, d->height);
 }
+bool LargeReadbackDestination(const HostTexture *d) {
+  return LargeReadbackCandidate(d) && !d->handed_from && !d->held_current;
+}
+// wc14-nx (2026-12-13, the ninth run: the match's shirts were kits browsed before the ones chosen, the shorts and socks
+// right). A kit's resolve left in its target's image (banjo_deko3d_color_handover) or skipped as unchanged
+// (banjo_renut_resolve_skip) queued no readback: the game thread's wait brought nothing and the CPU compressed the
+// composite before it. 256 waits, fewer than 256 readbacks in that run. Such a destination is no longer handed over,
+// and a skipped resolve into one is read back all the same. The counts go into the wait's log line.
+bool KeepForLargeReadback(const HostTexture *d) {
+  if (!LargeReadbackCandidate(d))
+    return false;
+  g_large_readback_kept.fetch_add(1, std::memory_order_relaxed);
+  return true;
+}
+void NoteLargeReadbackSkipRead() { g_large_readback_skip_reads.fetch_add(1, std::memory_order_relaxed); }
+void NoteLargeReadbackWaitEmpty() { g_large_readback_waits_empty.fetch_add(1, std::memory_order_relaxed); }
 void QueueLargeReadbackLocked(VideoState &s, HostTexture *dest) {
   std::vector<LargeReadback> &list = g_large_readbacks[s.frame];
   const u32 guest_pa = dest->base_page << 12;
@@ -24507,6 +24529,7 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
                                      i32 dest_x, i32 dest_y, u32 dest_level, u32 dest_slice,
                                      const float clear_color[4], float clear_depth, u32 clear_stencil) {
   ::renut::gpu::census::Scope census_scope(::renut::gpu::census::kResolveSetup);  // blur-nx (2026-11-17)
+  wc14::cpu_reads::NoteResolveExecuted(dest_texture_va);  // wc14-nx (2026-12-13, Street12-NX's): see the counter
   HbResolveScope hb_rs;  // blur-nx (2026-11-18, the census's #6)
   hb_rs.on = ::renut::gpu::host_batch::CensusOn();
   hb_rs.t0 = hb_rs.on ? ::renut::gpu::host_batch::Ticks() : 0;
@@ -24794,8 +24817,15 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
         banjo::renut_gpu::CountSkippedResolve(false);
         if (S4CaptureActive()) [[unlikely]]
           S4CaptureNote("path: skipped (the same resolve of an unchanged source is in the destination already)");
+        // wc14-nx (2026-12-13): the CPU may have written the kit's memory since (the next kit's compression): read the
+        // unchanged destination back again, the game thread waits for it.
+        if (slice == 0 && z == 0 && dest_level == 0 && detail::LargeReadbackDestination(dest)) {
+          detail::NoteLargeReadbackSkipRead();
+          detail::QueueResolveReadbackLocked(s, dest, 0, 0, 0);
+        }
       } else if (fits && slice == 0 && z == 0 && dest_level == 0 && exp_bias == 0 && !fused_from &&  // port 507
                  !dest->has_stacked_alias &&  // asura-nx: its stacked alias copies from the image (key on only)
+                 !detail::KeepForLargeReadback(dest) &&  // wc14-nx (2026-12-13): a kit is read back, never left
                  HandOverResolveLocked(surface, dest, src, dest_x, dest_y, false)) {
         // kameo-nx (2026-11-03, banjo_deko3d_color_handover): left in the target's image; the target stays bound
         // (banjo_deko3d_resolve_keeps_target): nothing was drawn and no target changed.
@@ -25456,6 +25486,34 @@ struct CpuReadStats {
   uint64_t noted = 0, read_back = 0, written_by_cpu = 0, unsupported = 0, failed = 0;
 } g_cpu_read_stats;  // g_cpu_read_mutex
 
+// wc14-nx (2026-12-13, the ninth run: not one CPU read found a noted resolve, the stadium and pitch still black): what
+// each side saw, to tell which link fails. Calls of the three hooked functions with a physical source (per kind), the
+// ones touching a noted resolve, resolves to a mip level or slice (not noted), and the first addresses of each side.
+std::atomic<uint64_t> g_cpu_read_calls[3], g_cpu_read_hits[3], g_cpu_read_not_noted{0};
+std::atomic<int64_t> g_cpu_read_next_summary{0};
+void CpuReadSummaryMaybe() {
+  const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch()).count();
+  int64_t next = g_cpu_read_next_summary.load(std::memory_order_relaxed);
+  if (now < next || !g_cpu_read_next_summary.compare_exchange_strong(next, now + 10000, std::memory_order_relaxed))
+    return;
+  CpuReadStats st;
+  size_t tracked;
+  {
+    std::lock_guard lock(g_cpu_read_mutex);
+    st = g_cpu_read_stats;
+    tracked = g_cpu_read_resolves.size();
+  }
+  RGPU_INFO("[wc14] CPU reads of resolves (wc14_cpu_reads_resolves, so far): {} resolves noted ({} tracked now), {} to "
+            "a mip level or slice not noted; physical-source calls memcpy {} / XGUntileSurface {} / crowd sampler {}, "
+            "touching a noted resolve {} / {} / {}; {} read back, {} left to the CPU's writes, {} not readable, {} failed",
+            st.noted, tracked, g_cpu_read_not_noted.load(std::memory_order_relaxed),
+            g_cpu_read_calls[0].load(std::memory_order_relaxed), g_cpu_read_calls[1].load(std::memory_order_relaxed),
+            g_cpu_read_calls[2].load(std::memory_order_relaxed), g_cpu_read_hits[0].load(std::memory_order_relaxed),
+            g_cpu_read_hits[1].load(std::memory_order_relaxed), g_cpu_read_hits[2].load(std::memory_order_relaxed),
+            st.read_back, st.written_by_cpu, st.unsupported, st.failed);
+}
+
 // g_cpu_read_mutex held.
 void RebuildCpuReadBitsLocked() {
   static uint64_t words[kCpuReadPages / 64];
@@ -25483,8 +25541,11 @@ void NoteResolveForCpu(u32 base_page, u32 bytes, u32 width, u32 height, u32 form
   if (start >= 0x20000000u)
     return;
   const u32 end = u32(std::min<uint64_t>(uint64_t(start) + bytes, 0x20000000ull));
+  CpuReadSummaryMaybe();  // wc14-nx (2026-12-13)
   std::lock_guard lock(g_cpu_read_mutex);
-  ++g_cpu_read_stats.noted;
+  if (++g_cpu_read_stats.noted <= 24)
+    RGPU_INFO("[wc14] resolve noted for the CPU {}: {:08X}-{:08X} {}x{} format {} (wc14_cpu_reads_resolves)",
+              g_cpu_read_stats.noted, start, end, width, height, format);
   // A resolve over memory an earlier one wrote replaces it (the same destination every frame, or memory reused).
   bool same = false;
   for (auto it = g_cpu_read_resolves.begin(); it != g_cpu_read_resolves.end();) {
@@ -25507,6 +25568,25 @@ void NoteResolveForCpu(u32 base_page, u32 bytes, u32 width, u32 height, u32 form
     g_cpu_read_resolves.push_back({start, end, base_page, width, height, format, 0});
   }
   RebuildCpuReadBitsLocked();
+}
+
+// wc14-nx (2026-12-13): the game thread, a resolve to a mip level or slice (not noted).
+void NoteResolveNotForCpu() { g_cpu_read_not_noted.fetch_add(1, std::memory_order_relaxed); }
+
+// wc14-nx (2026-12-13): any thread, a hooked function's call with a physical source; the first of each kind logged.
+void NoteCpuReadCall(u32 kind, u32 va, u32 pa, u32 bytes, bool hit) {
+  if (kind > 2)
+    return;
+  const uint64_t n = g_cpu_read_calls[kind].fetch_add(1, std::memory_order_relaxed) + 1;
+  if (hit)
+    g_cpu_read_hits[kind].fetch_add(1, std::memory_order_relaxed);
+  if (n <= 12) {
+    static const char *const kKinds[] = {"memcpy", "XGUntileSurface", "crowd sampler"};
+    RGPU_INFO("[wc14] CPU read {} by {}: {:08X} (physical {:08X}) +{:X}, {} (wc14_cpu_reads_resolves)", n,
+              kKinds[kind], va, pa, bytes, hit ? "touches a noted resolve" : "no noted resolve there");
+  }
+  if ((n & 0xFF) == 0)
+    CpuReadSummaryMaybe();
 }
 
 // Any thread: whether physical [pa, pa + bytes) touches memory a noted resolve wrote.
@@ -25623,5 +25703,126 @@ void ReadBackResolvesForCpu(u32 pa, u32 bytes, u32 kind) {
     SettleLargeReadbacksLocked();
 }
 }  // namespace detail
+
+// wc14-nx (2026-12-13, from Street12-NX v0.91.0's WriteBackResolvedTextureLocked, GPL-3.0; FIFA Street 2012, the same EA
+// engine): FIFA renders the venue's light probes at match load (three 1024x1024 views of the pitch), resolves them down
+// a chain of k_8_8_8_8 textures and locks each to read it on the CPU, then builds the stadium's BC3 light map from the
+// bytes with their alpha as an RGBM multiplier (Street12-NX: black venue without it). Renut keeps resolves on the GPU,
+// so the CPU read zeros: the ninth Switch run's black pitch and stands, its match-load readbacks' centre texels 0. Here
+// the resolved content of such a texture goes to its guest memory as the Xbox 360's resolve leaves it: the host texels
+// a guest texel covers at the render scale averaged, 8 bits a channel (a 16-bit host target rounded), swapped as the
+// fetch constant's endian says, 32x32 tiled (an EDRAM resolve writes tiled whatever the header says). A resolve left in
+// its target's image is drawn out first. Submits the open command list and waits for the GPU. Called on the render
+// thread from the game thread's texture lock (wc14_resolve_writeback, d3d/hooks/resource.cpp). Returns false for any
+// other texture (left as it was) and when a hand-over could not be drawn out (not published; the next lock retries).
+REXCVAR_DEFINE_BOOL(wc14_resolve_writeback_alpha_ff, false, "wc14-nx/GPU",
+                    "wc14_resolve_writeback: the written-back texels' alpha forced to 0xFF (a diagnostic: FIFA reads "
+                    "the alpha as the light map's multiplier; 0xFF made Street12-NX's light maps white)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
+  auto &s = State();
+  HostTexture *t = FindHostTextureLocked(texture_va);
+  const u32 base = fetch_words[1] & ~0xFFFu, endian = (fetch_words[1] >> 6) & 3, tiled = fetch_words[0] >> 31;
+  const u32 width = (fetch_words[2] & 0x1FFF) + 1, height = ((fetch_words[2] >> 13) & 0x1FFF) + 1;
+  const u32 pitch = ((fetch_words[0] >> 22) & 0x1FF) * 32;
+  u8 *guest = base ? GuestPhysicalPtr<u8>(base) : nullptr;
+  const char *why = !t ? "no host texture" : !t->texture ? "no host image" : !t->gpu_written ? "not drawn by the GPU"
+                  : t->stacked ? "stacked" : t->dimension != TextureDimension::Tex2D ? "not 2D"
+                  : t->guest_format != GpuTextureFormat::Fmt8_8_8_8 ? "guest format"
+                  : t->host_format != plume::RenderFormat::R8G8B8A8_UNORM &&
+                            t->host_format != plume::RenderFormat::R16G16B16A16_UNORM ? "host format"
+                  : !guest ? "no guest memory" : width > t->width || height > t->height ? "larger than the host texture"
+                  : pitch < width ? "pitch" : nullptr;
+  if (why) {
+    static uint32_t logged = 0;
+    if (logged++ < 24)
+      RGPU_INFO("[wc14] write-back {:08X} {}x{} skipped: {}{}", texture_va, width, height, why,
+                t ? fmt::format(" (host {}x{}, format {}, guest format {})", t->width, t->height, int(t->host_format),
+                                int(t->guest_format))
+                  : std::string());
+    return false;
+  }
+  if (!Video::EnsureCommandListLocked())
+    return false;
+  if (t->handed_from || t->held_current) {
+    const bool drawn = MaterialiseLocked(*t, false);
+    static uint32_t logged = 0;
+    if (logged++ < 16 || !drawn)
+      RGPU_INFO("[wc14] write-back {:08X} {}x{}: its resolve was left in the target's image; drawn out {}",
+                texture_va, width, height, drawn ? "first" : "FAILED (not written back: guest memory left as it was)");
+    if (!drawn || !Video::EnsureCommandListLocked())
+      return false;
+  }
+  const u32 host_w = t->alloc_width, host_h = t->alloc_height;
+  const bool wide = t->host_format == plume::RenderFormat::R16G16B16A16_UNORM;
+  const u32 texel_bytes = wide ? 8u : 4u;
+  const u32 row_texels = (host_w + 256u / texel_bytes - 1u) & ~(256u / texel_bytes - 1u);  // 256-byte rows
+  std::unique_ptr<plume::RenderBuffer> readback =
+      s.device->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(uint64_t(row_texels) * host_h * texel_bytes));
+  if (!readback)
+    return false;
+  TransitionTextureLocked(t, plume::RenderTextureLayout::COPY_SOURCE);
+  const plume::RenderBox box(0, 0, int32_t(host_w), int32_t(host_h));
+  s.command_list->copyTextureRegion(
+      plume::RenderTextureCopyLocation::PlacedFootprint(readback.get(), t->host_format, host_w, host_h, 1, row_texels,
+                                                        0),
+      plume::RenderTextureCopyLocation::Subresource(t->texture.get()), 0, 0, 0, &box);
+  TransitionTextureLocked(t, plume::RenderTextureLayout::SHADER_READ);
+  g_bound.framebuffer = nullptr;  // the copy ends any render pass
+  detail::SubmitAndWaitLocked(s);
+  const plume::RenderRange range(0, uint64_t(row_texels) * host_h * texel_bytes);
+  const auto *data = static_cast<const u8 *>(readback->map(0, &range));
+  if (!data) {
+    Video::RetireLocked(std::move(readback));
+    return false;
+  }
+  const u32 num = RenderScale::kNumerators[t->scale.code], den = RenderScale::kDenominators[t->scale.code];
+  auto host_coord = [&](u32 g, u32 limit) { return std::min<u32>((g * num * 2u + den) / (den * 2u), limit); };
+  static const bool alpha_ff = REXCVAR_GET(wc14_resolve_writeback_alpha_ff);
+  uint64_t mean_sum[4] = {};
+  for (u32 y = 0; y < height; ++y) {
+    const u32 y0 = host_coord(y, host_h - 1), y1 = std::max(host_coord(y + 1, host_h), y0 + 1);
+    for (u32 x = 0; x < width; ++x) {
+      const u32 x0 = host_coord(x, host_w - 1), x1 = std::max(host_coord(x + 1, host_w), x0 + 1);
+      uint64_t sum[4] = {};
+      for (u32 hy = y0; hy < y1; ++hy)
+        for (u32 hx = x0; hx < x1; ++hx)
+          for (u32 c = 0; c < 4; ++c) {
+            const size_t at = size_t(hy) * row_texels + hx;
+            if (wide) {
+              u16 v;
+              std::memcpy(&v, data + at * 8 + c * 2, 2);
+              sum[c] += v;
+            } else {
+              sum[c] += data[at * 4 + c];
+            }
+          }
+      const uint64_t n = uint64_t(x1 - x0) * (y1 - y0), full = wide ? n * 65535u : n * 255u;
+      u8 texel[4];
+      for (u32 c = 0; c < 4; ++c)
+        texel[c] = u8((sum[c] * 255u + full / 2) / full);
+      if (t->view_swap_red_blue)
+        std::swap(texel[0], texel[2]);
+      if (alpha_ff)
+        texel[3] = 0xFF;
+      for (u32 c = 0; c < 4; ++c)
+        mean_sum[c] += texel[c];
+      SwapEndian(endian, texel, texel, 4);
+      std::memcpy(guest + TiledOffset2D(x, y, pitch, 2), texel, 4);
+    }
+  }
+  {
+    static uint32_t logged = 0;
+    if (logged++ < 200) {
+      const uint64_t n = uint64_t(width) * height;
+      RGPU_INFO("[wc14] write-back mean {:08X} {}x{} ({}, host {}x{}): {} {} {} {} (wc14_resolve_writeback)", texture_va,
+                width, height, tiled ? "tiled" : "linear header", host_w, host_h, mean_sum[0] / n, mean_sum[1] / n,
+                mean_sum[2] / n, mean_sum[3] / n);
+    }
+  }
+  readback->unmap();
+  Video::RetireLocked(std::move(readback));
+  return true;
+}
 
 } // namespace renut::gpu

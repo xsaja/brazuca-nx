@@ -37,6 +37,7 @@
 #include "renut_engine/gpu/log.h"
 #include "renut_engine/gpu/backend/queued.h"
 #include "renut_engine/gpu/backend/render_thread.h"
+#include "renut_engine/gpu/wc14_cpu_reads.h"  // wc14-nx (2026-12-13)
 #include "renut_engine/gpu/render/surfaces.h"
 #include "renut_engine/gpu/backend/video.h"
 #include "profiler/profiler.h"  // katamari-nx: the frame boundary at Present
@@ -65,6 +66,8 @@ namespace renut::gpu {
 namespace detail {
 bool LargeReadbackResolveWaits(u32 width, u32 height);
 void NoteLargeReadbackWait();
+void NoteLargeReadbackWaitEmpty();  // wc14-nx (2026-12-13)
+uint32_t LargeReadbackSlots();
 }  // namespace detail
 void SettleLargeReadbacks();
 // wc14-nx (2026-12-08, wc14_cpu_reads_resolves; render/draw.cpp, its end): the resolves the CPU reads.
@@ -73,6 +76,8 @@ bool CpuReadsResolvesOn();
 void NoteResolveForCpu(u32 base_page, u32 bytes, u32 width, u32 height, u32 format);
 bool CpuReadPending(u32 pa, u32 bytes);
 void ReadBackResolvesForCpu(u32 pa, u32 bytes, u32 kind);
+void NoteResolveNotForCpu();  // wc14-nx (2026-12-13): diagnostics
+void NoteCpuReadCall(u32 kind, u32 va, u32 pa, u32 bytes, bool hit);
 }  // namespace detail
 }  // namespace renut::gpu
 
@@ -315,6 +320,7 @@ void Resolve(u32 device, u32 flags, const ClearRect *rect, u32 dest_texture, i32
              u32 clear_stencil, u32 parameters) {
   float color[4] = {0, 0, 0, 0};
   const bool has_color = color_va && ReadVector4(color_va, color);
+  wc14::cpu_reads::NoteResolve(dest_texture);  // wc14-nx (2026-12-13, Street12-NX's): the textures the CPU may read back
   if (IsRecordingCommandBuffer(device)) {
     RecordResolve(device, flags, rect, dest_texture, dest_x, dest_y, dest_level, dest_slice,
                   has_color ? color : nullptr, clear_z, clear_stencil);
@@ -382,12 +388,18 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
           dest_slice, color_va, float(clear_z), clear_stencil, parameters);
   // wc14-nx (2026-12-07, wc14_resolve_readback_wait; render/draw.cpp): a resolve the CPU reads back (the kits'
   // 1024x1024, the crowd's 256x256, 8_8_8_8): the game thread waits until its data is in guest memory, before it reads.
+  if (dest_texture && (dest_level || dest_slice) && detail::CpuReadsResolvesOn())
+    detail::NoteResolveNotForCpu();  // wc14-nx (2026-12-13): diagnostics
   if (dest_texture && !dest_level && !dest_slice && Active() && !IsRecordingCommandBuffer(device))
     if (const auto *t = GuestPtr<const d3d::BaseTexture>(dest_texture)) {
       const u32 w1 = t->Format.dword[1], w2 = t->Format.dword[2];
       const u32 width = (w2 & 0x1FFFu) + 1, height = ((w2 >> 13) & 0x1FFFu) + 1;
       if ((w1 & 0x3Fu) == 6 && detail::LargeReadbackResolveWaits(width, height)) {
-        render_thread::QueueUnlocked([] { SettleLargeReadbacks(); });
+        render_thread::QueueUnlocked([] {
+          if (!detail::LargeReadbackSlots())  // wc14-nx (2026-12-13): the resolve queued no readback
+            detail::NoteLargeReadbackWaitEmpty();
+          SettleLargeReadbacks();
+        });
         render_thread::Drain();
         detail::NoteLargeReadbackWait();
       } else if (detail::CpuReadsResolvesOn()) {
@@ -443,7 +455,11 @@ extern "C" void wc14_before_gpu_read(uint32_t kind, uint32_t a, uint32_t b, uint
   if (va < 0x7F000000u || !bytes)
     return;  // the common case (heap memory): one compare
   const u32 pa = PhysicalOfGuest(va);
-  if (pa == UINT32_MAX || !detail::CpuReadPending(pa, bytes) || !Active())
+  if (pa == UINT32_MAX)
+    return;
+  const bool hit = detail::CpuReadPending(pa, bytes);
+  detail::NoteCpuReadCall(kind, va, pa, bytes, hit);  // wc14-nx (2026-12-13): diagnostics
+  if (!hit || !Active())
     return;
   const auto t0 = std::chrono::steady_clock::now();
   render_thread::QueueUnlocked([pa, bytes, kind] { detail::ReadBackResolvesForCpu(pa, bytes, kind); });

@@ -139,7 +139,13 @@ banjo_renut_blend_skip = false
 banjo_renut_alpha_to_mask_test = true
 banjo_renut_depth_words_stencil = true
 banjo_renut_half_pixel_offset = true
-banjo_renut_point_minmax_radius = true
+# wc14-nx (2026-12-13, Street12-NX's console finding on the same EA engine): FIFA's Direct3D stores PointSizeMin x 16
+# (a diameter); read as a radius the 1-pixel minimum became 2 and the crowd's one-texel light samples overlapped (each
+# spectator read a neighbour's sample or the clear colour).
+banjo_renut_point_minmax_radius = false
+# wc14-nx (2026-12-13, Street12-NX's console A/B): the tracked target wait skipped the barrier that orders a resolve's
+# read of a target before the target's next write (a venue's crowd drawn dark); off: same frame rate there.
+sasrt_gpu_target_wait_tracked = false
 banjo_deko3d_draw_resolves = true
 banjo_gpu_depth_words_view = true
 banjo_deko3d_depth_compression = true
