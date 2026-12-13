@@ -919,10 +919,18 @@ struct Wc14CrowdPair {
   std::atomic<uint64_t> draws{0}, count{0}, min_count{~0ull}, max_count{0};
 };
 static Wc14CrowdPair g_wc14_crowd_pairs[4][16];
-extern "C" void wc14_diag_note_draw(u32 device, u32 count, bool recording) {
+extern "C" void wc14_diag_note_draw(u32 device, u32 count, bool recording, u32 primitive, u32 base, u32 start) {
   const int p = g_wc14_crowd_phase;
   if (p < 0) [[likely]]
     return;
+  // The crowd cards' draws (vertex shader ABE8CAF0) one by one, the first 60 of the match, as the hook got them; the
+  // render thread logs the same draws as it gets them ([wc14 crowd render], render/draw.cpp).
+  if (u32(*GuestPtr<const be_u32>(device + d3d::kDeviceOffsetVertexShader)) == 0xABE8CAF0u) {
+    static std::atomic<uint32_t> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 60)
+      RGPU_INFO("[wc14 crowd hook] phase {} prim {} base {} start {} count {} recording {}", p, primitive, i32(base),
+                start, count, recording);
+  }
   g_wc14_crowd_draws[p][0].fetch_add(1, std::memory_order_relaxed);
   if (recording)
     g_wc14_crowd_draws[p][1].fetch_add(1, std::memory_order_relaxed);
