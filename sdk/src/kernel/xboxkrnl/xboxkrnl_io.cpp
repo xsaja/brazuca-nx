@@ -60,6 +60,10 @@
  *
  * A monotonic clock read per call is a few nanoseconds next to a trip to the SD. It is on.
  */
+// wc14-nx (2026-12-13): see Wc14IoLogOn.
+REXCVAR_DEFINE_BOOL(wc14_io_read_log, false, "Filesystem",
+                    "Diagnostic (wc14-nx): log every successful file open and every read of a .big archive (offset, "
+                    "size), up to 40000 lines");
 REXCVAR_DEFINE_INT32(masseffect_io_warning_ms, 8, "Filesystem",
                      "Logs a warning for every open or read that takes more than this many ms (0 = never).");
 REXCVAR_DEFINE_INT32(masseffect_io_us_per_kb, 0, "Filesystem",
@@ -377,7 +381,18 @@ void MaybeSummaryIo(uint64_t now_us) {
 }
 
 // Always measured: reading the monotonic clock on Horizon is a processor register read, not a system call.
+// wc14-nx (2026-12-13, the crowd that never draws: is it loaded?): every successful open, and every read of a .big
+// archive with its offset and size, logged ("[io] open" / "[io] read"), up to 40000 lines. Offline the offsets name
+// the archive entries (tools/wc14_datax.py big_entries). A diagnostic: false, nothing logged.
+std::atomic<uint32_t> g_wc14_io_lines{0};
+inline bool Wc14IoLogOn() {
+  static const bool on = REXCVAR_GET(wc14_io_read_log);
+  return on && g_wc14_io_lines.fetch_add(1, std::memory_order_relaxed) < 40000;
+}
+
 inline void NoteOpening(uint64_t us, bool ok, const std::string_view path) {
+  if (ok && Wc14IoLogOn())
+    REXKRNL_INFO("[io] open '{}'", path);
   if (ok) {
     g_io.opens_ok.fetch_add(1, std::memory_order_relaxed);
   } else {
@@ -396,6 +411,8 @@ inline void NoteOpening(uint64_t us, bool ok, const std::string_view path) {
 
 inline void NoteRead(uint64_t us, uint32_t bytes, const std::string_view path,
                           uint64_t displacement) {
+  if (path.size() > 4 && (path.ends_with(".big") || path.ends_with(".BIG")) && Wc14IoLogOn())
+    REXKRNL_INFO("[io] read '{}' at {} size {}", path, displacement, bytes);
   g_io.reads.fetch_add(1, std::memory_order_relaxed);
   g_io.bytes_read.fetch_add(bytes, std::memory_order_relaxed);
   g_io.us_reads.fetch_add(us, std::memory_order_relaxed);
