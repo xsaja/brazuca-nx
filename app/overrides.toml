@@ -3,6 +3,7 @@
 # with their reasons are in config/renut_funcs.toml. Empty until the first code generation (2026-12-05).
 
 [functions]
+"0x839EACC4" = { share_registers = true }  # 2026-12-13: reads r30 on entry (read_before_write.py), an EH piece
 
 # built_ptr_scan (2026-12-05, after the second code generation): code addresses built in code (lis + addi) that no
 # translated function started at; each read by hand (tools/ppc_dis.py) and follows a terminator. 37 are MSVC vcall

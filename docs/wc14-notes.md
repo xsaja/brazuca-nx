@@ -455,3 +455,19 @@ datax.big (the shaders, the renderer's Lua, the inis) is the only encrypted arch
     textures the pitch and the crowd bind);
   - platform.ini: MSAA_MODE = 2, the render thread on processor 3, STADIUM_SIZE_MB=28;
   - rna.ini: SKIP_BOOTFLOW and SERIALIZE, commented out.
+
+## The register diet (2026-12-13 audit)
+
+Code generated with the options into app/generated_audit (app/audit_manifest.toml, not built), audited there:
+
+- `tools/read_before_write.py --noreturn=839E72B0`: 10 functions read a non-volatile GPR/FPR before writing it. 7 are
+  idioms whose result does not depend on the value: `xor r,r,r` (sub_82478310, sub_824786A0), `subfe r,r,r`
+  (sub_8258D1D0, sub_83370380, sub_837FD508, sub_83984550) and the thread-priority hint `or r31,r13,r31` in
+  sub_82366AB0 (a busy-wait on the timebase: a candidate for a host wait like Street12-NX's frame limiter).
+  sub_839EACC4 reads r30 on entry (an EH piece): `share_registers` in overrides.toml. The vector findings (v14-v16,
+  v29, v115-v127 partial writes) are not chased: `non_volatile_as_local_keep = ["v14-v31", "v64-v127"]`.
+- `tools/non_argument_audit.py`: 178 functions pass values across calls in r11 / r12 / v32-v63 (MSVC's
+  interprocedural registers, the EH funclets' frame in r12): all in `non_argument_as_local_keep`. The `--with-option`
+  check on the regenerated code leaves only the setjmp sites (the generator's `env` snapshot of every register: stores
+  of dead values) and 19 hand-overs of r11 into them, the same snapshot.
+- `elide_lr_stores` stays off (not audited).
