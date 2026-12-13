@@ -352,6 +352,9 @@ def main():
     # blur-nx (2026-11-16, the 15 ms batch, CG-26): the files that write the guest FPSCR keep -ftrapping-math when the
     # rest gets -fno-trapping-math (a port's CMake option: Blur's BLUR_NO_TRAPPING_MATH); last, on the final text.
     run(tool('fp_env_files.py'), '--gen', gen)
+    # wc14-nx (2026-12-08, wc14_cpu_reads_resolves): a call at the entry of the game's memcpy, XGUntileSurface and the
+    # crowd sampler, which read on the CPU what the GPU resolved (tools/wc14_entry_hooks.py). Last: on the final text.
+    run(tool('wc14_entry_hooks.py'), '--gen', gen)
     if scratch:
         print(f'post_codegen: optimised codegen steps done on {gen}')
         return

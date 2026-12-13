@@ -32,6 +32,20 @@ Renut keeps resolves host-side (the hand-over, the resolve textures), so it need
    the other two reading back the run at their first call. Then wc14_resolve_readback_sizes can go (every resolve is
    read back only when the CPU actually reads it).
 
+### Done (2026-12-08, wc14_cpu_reads_resolves, not yet built)
+- **The page map:** D3DDevice_Resolve_hook notes every level-0 resolve's destination pages (its extent from the
+  header: pitch and rows padded to 32 when tiled), except the kit/crowd sizes wc14_resolve_readback_sizes already reads
+  back eagerly. A note is replaced by a later resolve over the same memory; the render thread takes the store cards when
+  it runs the resolve, so a later CPU write drops the note (the CPU's data is newer).
+- **The readback on demand:** render/draw.cpp's ReadBackResolvesForCpu, through the LargeReadback machinery (now also
+  k_8, the red byte), the game thread waiting; any other format (k_4_4_4_4 2048x2048, ...) or a scaled destination is
+  logged ("[wc14] CPU read ... not read back") and left.
+- **The three calls:** tools/wc14_entry_hooks.py (run last by post_codegen.py) puts `wc14_before_gpu_read` right after
+  the prologue of sub_82431150 (only for a source at or above 0x7F000000), sub_8242FE00 and sub_82FDD188: three
+  generated files rebuild instead of 415. Not covered: memcpys of a constant size up to 64 bytes that
+  tools/inline_memcalls.py turned into inline host copies.
+- Logs to read: "[wc14] CPU read (...)", "[wc14] CPU read wait N ... ms".
+
 ## Graphics: other fixes
 - **Async shader compilation (0.1.1, 92c97d8):** a draw skipped while its pipeline compiled left a texture the game
   renders once (the ground outside the stadium) black for the whole run. Renut on deko3d gives a draw the generic

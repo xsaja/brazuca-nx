@@ -15,6 +15,7 @@
  */
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -66,6 +67,13 @@ bool LargeReadbackResolveWaits(u32 width, u32 height);
 void NoteLargeReadbackWait();
 }  // namespace detail
 void SettleLargeReadbacks();
+// wc14-nx (2026-12-08, wc14_cpu_reads_resolves; render/draw.cpp, its end): the resolves the CPU reads.
+namespace detail {
+bool CpuReadsResolvesOn();
+void NoteResolveForCpu(u32 base_page, u32 bytes, u32 width, u32 height, u32 format);
+bool CpuReadPending(u32 pa, u32 bytes);
+void ReadBackResolvesForCpu(u32 pa, u32 bytes, u32 kind);
+}  // namespace detail
 }  // namespace renut::gpu
 
 // A float argument also takes the GPR (or stack) slot of its position, which
@@ -382,8 +390,72 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
         render_thread::QueueUnlocked([] { SettleLargeReadbacks(); });
         render_thread::Drain();
         detail::NoteLargeReadbackWait();
+      } else if (detail::CpuReadsResolvesOn()) {
+        // wc14-nx (2026-12-08, wc14_cpu_reads_resolves): its memory is now newer on the GPU, until the CPU reads it
+        // (wc14_before_gpu_read below) or writes it. The extent: a tiled surface's rows and columns are padded to 32.
+        const u32 w0 = t->Format.dword[0], format = w1 & 0x3Fu;
+        const u32 bpp = format == 2 ? 1u : (format == 10 || format == 15 || format == 4 || format == 3) ? 2u : 4u;
+        const bool tiled = (w0 >> 31) != 0;
+        const u32 pitch = std::max(((w0 >> 22) & 0x1FFu) * 32u, tiled ? (width + 31u) & ~31u : width);
+        const u32 rows = tiled ? (height + 31u) & ~31u : height;
+        detail::NoteResolveForCpu(w1 >> 12, pitch * rows * bpp, width, height, format);
       }
     }
+}
+
+// wc14-nx (2026-12-08, wc14_cpu_reads_resolves; tools/wc14_entry_hooks.py calls it at the entry of three generated
+// functions, before their body): a CPU read of memory a resolve wrote first has the render thread read that resolve
+// back into guest memory, the game thread waiting. kind 0: the game's memcpy sub_82431150 (a = source, b = length);
+// 1: XGUntileSurface sub_8242FE00 (a = source, b = width, c = height, d = texel pitch); 2: the crowd's pixel sampler
+// sub_82FDD188 (a = its surface record: the surface's address first).
+namespace {
+u32 PhysicalOfGuest(u32 va) {
+  if (va >= 0xA0000000u)
+    return (va & 0x1FFFFFFFu) + (va >= 0xE0000000u ? 0x1000u : 0u);
+  if (va >= 0x7F000000u && va < 0x80000000u)
+    return va - 0x7F000000u;
+  return UINT32_MAX;  // not physical memory: no resolve wrote it
+}
+}  // namespace
+
+extern "C" void wc14_before_gpu_read(uint32_t kind, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+  u32 va = a, bytes = 0;
+  switch (kind) {
+  case 0:
+    bytes = b;
+    break;
+  case 1: {
+    const uint64_t n = uint64_t((b + 31u) & ~31u) * ((c + 31u) & ~31u) * std::max<u32>(d, 1u);
+    bytes = u32(std::min<uint64_t>(n, 64u << 20));
+    break;
+  }
+  case 2: {
+    const auto *record = GuestPtr<const be_u32>(a);
+    if (!record)
+      return;
+    va = u32(record[0]);
+    bytes = 4;
+    break;
+  }
+  default:
+    return;
+  }
+  if (va < 0x7F000000u || !bytes)
+    return;  // the common case (heap memory): one compare
+  const u32 pa = PhysicalOfGuest(va);
+  if (pa == UINT32_MAX || !detail::CpuReadPending(pa, bytes) || !Active())
+    return;
+  const auto t0 = std::chrono::steady_clock::now();
+  render_thread::QueueUnlocked([pa, bytes, kind] { detail::ReadBackResolvesForCpu(pa, bytes, kind); });
+  render_thread::Drain();
+  static std::atomic<uint64_t> waits{0}, total_us{0};
+  const uint64_t us = uint64_t(
+      std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+  const uint64_t n = waits.fetch_add(1, std::memory_order_relaxed) + 1;
+  const uint64_t sum = total_us.fetch_add(us, std::memory_order_relaxed) + us;
+  if (n <= 16 || (n & 0xFF) == 0)
+    RGPU_INFO("[wc14] CPU read wait {} (kind {}, {:08X}+{:X}): {:.2f} ms, {:.1f} ms in all (wc14_cpu_reads_resolves)",
+              n, kind, va, bytes, us / 1000.0, sum / 1000.0);
 }
 
 // void D3DDevice_BeginTiling(D3DDevice*, DWORD Count, const D3DRECT *pTileRects,

@@ -11875,22 +11875,25 @@ void WaitForExportsLocked(u32 slots) {
 // wc14-nx (2026-12-07): every queued large resolve readback (the kits, the crowd) brought to guest memory now: its slot
 // waited (submitted and waited when it is the current one) and completed, as WaitForExportsLocked does for exports. On
 // the render thread (a fence's completion, or the game thread's wait after such a resolve: D3DDevice_Resolve_hook).
+// wc14-nx (2026-12-08): the same with State().mutex held (the CPU reads of resolves, at the end of this file).
+void SettleLargeReadbacksLocked() {
+  auto &s = State();
+  for (u32 k = 1; k <= kFramesInFlight; ++k) {  // oldest first
+    const u32 slot = (s.frame + k) % kFramesInFlight;
+    if (!(detail::LargeReadbackSlots() & (1u << slot)))
+      continue;
+    if (slot == s.frame)
+      detail::SubmitAndWaitLocked(s);
+    else
+      detail::WaitSlotLocked(s, slot);
+    detail::NoteLargeReadbacksSettled();
+    detail::CompleteMemExportsLocked(slot);
+  }
+}
 void SettleLargeReadbacks() {
-  if (const u32 large = detail::LargeReadbackSlots()) {
+  if (detail::LargeReadbackSlots()) {
     std::lock_guard lock(State().mutex);
-    auto &s = State();
-    for (u32 k = 1; k <= kFramesInFlight; ++k) {  // oldest first
-      const u32 slot = (s.frame + k) % kFramesInFlight;
-      if (!(detail::LargeReadbackSlots() & (1u << slot)))
-        continue;
-      if (slot == s.frame)
-        detail::SubmitAndWaitLocked(s);
-      else
-        detail::WaitSlotLocked(s, slot);
-      detail::NoteLargeReadbacksSettled();
-      detail::CompleteMemExportsLocked(slot);
-    }
-    (void)large;
+    SettleLargeReadbacksLocked();
   }
 }
 void SettleExportsForFence() {
@@ -19929,6 +19932,9 @@ struct LargeReadback {
   plume::RenderBuffer *buffer;
   // The destination was made with view_swap_red_blue (swizzle X != X, e.g. ZYXW): guest memory holds X and Z exchanged.
   bool swap_rb;
+  // wc14-nx (2026-12-08, wc14_cpu_reads_resolves): 1 for a k_8 destination (its host copy is R8G8B8A8, guest memory
+  // holds the red byte), 4 for k_8_8_8_8.
+  u32 bytes_per_texel;
 };
 constexpr u32 kLargeReadbackCount = 8;  // a slot's at most (kits: a few a team)
 std::vector<LargeReadback> g_large_readbacks[kFramesInFlight];
@@ -20018,7 +20024,7 @@ void QueueLargeReadbackLocked(VideoState &s, HostTexture *dest) {
   TransitionTextureLocked(dest, plume::RenderTextureLayout::SHADER_READ);
   // A later resolve into the same memory in this frame lands after the earlier one (the list's order): its content wins.
   list.push_back({guest_pa, dest->width, dest->height, row_texels, dest->desc[0], dest->desc[1], buffer,
-                  dest->view_swap_red_blue});
+                  dest->view_swap_red_blue, dest->guest_format == GpuTextureFormat::Fmt8 ? 1u : 4u});
   g_large_readback_slots.fetch_or(1u << s.frame);
   g_bound.framebuffer = nullptr;  // the copy ends any render pass
 }
@@ -20044,6 +20050,10 @@ void CompleteLargeReadbacksLocked(uint32_t slot) {
         std::memcpy(&v, row + x * 4u, 4);
         if (r.swap_rb)
           v = (v & 0xFF00FF00u) | ((v >> 16) & 0xFFu) | ((v & 0xFFu) << 16);
+        if (r.bytes_per_texel == 1) {  // wc14-nx (2026-12-08): k_8, the red byte (no endian swap within a byte)
+          guest[tiled ? TiledOffset2D(x, y, pitch, 0) : y * pitch + x] = u8(v);
+          continue;
+        }
         switch (endian) {
         case 1: v = ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu); break;  // 8in16
         case 2: v = __builtin_bswap32(v); break;                                // 8in32
@@ -20055,7 +20065,9 @@ void CompleteLargeReadbacksLocked(uint32_t slot) {
       }
     }
     r.buffer->unmap();
-    if (g_large_readbacks_done++ < 16 || (g_large_readbacks_done & 0xFF) == 0) {
+    if (r.bytes_per_texel != 4) {
+      ++g_large_readbacks_done;
+    } else if (g_large_readbacks_done++ < 16 || (g_large_readbacks_done & 0xFF) == 0) {
       const u32 cx = r.width / 2, cy = r.height / 2;
       u32 center;
       std::memcpy(&center, guest + (tiled ? TiledOffset2D(cx, cy, pitch, 2) : (cy * pitch + cx) * 4u), 4);
@@ -20073,7 +20085,11 @@ bool ReadbackDestination(const HostTexture *dest) {
          dest->host_format == plume::RenderFormat::R32_FLOAT;
 }
 
+void NoteResolveCardsLocked(const HostTexture *dest);  // wc14-nx (2026-12-08): the end of this file
+
 void QueueResolveReadbackLocked(VideoState &s, HostTexture *dest, uint32_t slice, uint32_t z, u32 level) {
+  if (!slice && !z && !level && dest)
+    NoteResolveCardsLocked(dest);  // wc14-nx (2026-12-08): a CPU read of it is told from a later CPU write
   if (!slice && !z && !level && SmallReadbackDestination(dest)) {  // ssasr-nx (2026-11-28)
     QueueSmallReadbackLocked(s, dest);
     return;
@@ -25407,5 +25423,205 @@ struct ReadWaitInstall {
   }
 } g_read_wait_install;
 }  // namespace
+
+// wc14-nx (2026-12-08, wc14_cpu_reads_resolves; docs/wc14-reference-fixes.md, from the PC recompile's gpu_memcpy.cpp).
+// The game resolves on the GPU and then reads the result on the CPU in three functions: its memcpy (sub_82431150: the
+// stadium and shadow maps, the mip chains copied out of resolve destinations), XGUntileSurface (sub_8242FE00) and the
+// crowd's pixel sampler (sub_82FDD188). On the console the resolve wrote guest memory; Renut keeps resolves on the host,
+// so the CPU read zeros (the black pitch and stands on the Switch, objects black from afar). Each resolve the game thread
+// issues is noted here by its destination's pages ("GPU-newer"); a call of one of the three functions whose source
+// touches such a page has the render thread read the resolve back into guest memory first, and waits for it
+// (tools/wc14_entry_hooks.py puts the call at their entry in the generated code). A note goes when read back, when its
+// memory is resolved again (replaced) or when the CPU wrote that memory after the resolve (the store cards: then the
+// CPU's data is newer and is left alone). k_8_8_8_8 and k_8 destinations at 1x; any other is logged and left.
+REXCVAR_DEFINE_BOOL(wc14_cpu_reads_resolves, true, "wc14-nx/GPU",
+                    "A CPU read (the game's memcpy, XGUntileSurface, the crowd sampler) of memory a resolve wrote reads "
+                    "the resolve back into guest memory first, the game thread waiting. false: the CPU reads what guest "
+                    "memory holds (zeros where only the GPU wrote)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace detail {
+namespace {
+struct CpuReadResolve {
+  u32 start, end;  // physical memory [start, end) the resolve wrote
+  u32 base_page, width, height, format;
+  uint64_t proven;  // the cards' interval after the render thread ran the resolve; 0 until then
+};
+constexpr u32 kCpuReadPages = 0x20000;  // 512 MB of physical memory in 4 KB pages
+std::mutex g_cpu_read_mutex;
+std::vector<CpuReadResolve> g_cpu_read_resolves;  // g_cpu_read_mutex
+std::atomic<uint64_t> g_cpu_read_bits[kCpuReadPages / 64];  // a page some noted resolve wrote (any thread reads it)
+std::atomic<u32> g_cpu_read_count{0};
+struct CpuReadStats {
+  uint64_t noted = 0, read_back = 0, written_by_cpu = 0, unsupported = 0, failed = 0;
+} g_cpu_read_stats;  // g_cpu_read_mutex
+
+// g_cpu_read_mutex held.
+void RebuildCpuReadBitsLocked() {
+  static uint64_t words[kCpuReadPages / 64];
+  std::memset(words, 0, sizeof(words));
+  for (const CpuReadResolve &r : g_cpu_read_resolves)
+    for (u32 page = r.start >> 12; page <= (r.end - 1) >> 12 && page < kCpuReadPages; ++page)
+      words[page >> 6] |= 1ull << (page & 63);
+  for (u32 i = 0; i < kCpuReadPages / 64; ++i)
+    if (g_cpu_read_bits[i].load(std::memory_order_relaxed) != words[i])
+      g_cpu_read_bits[i].store(words[i], std::memory_order_relaxed);
+  g_cpu_read_count.store(u32(g_cpu_read_resolves.size()), std::memory_order_release);
+}
+}  // namespace
+
+bool CpuReadsResolvesOn() {
+  static const bool on = REXCVAR_GET(wc14_cpu_reads_resolves);
+  return on;
+}
+
+// The game thread, at a resolve to level 0, slice 0 (d3d/hooks/draw.cpp): its destination's memory is GPU-newer.
+void NoteResolveForCpu(u32 base_page, u32 bytes, u32 width, u32 height, u32 format) {
+  if (!CpuReadsResolvesOn() || !base_page || !bytes)
+    return;
+  const u32 start = base_page << 12;
+  if (start >= 0x20000000u)
+    return;
+  const u32 end = u32(std::min<uint64_t>(uint64_t(start) + bytes, 0x20000000ull));
+  std::lock_guard lock(g_cpu_read_mutex);
+  ++g_cpu_read_stats.noted;
+  // A resolve over memory an earlier one wrote replaces it (the same destination every frame, or memory reused).
+  bool same = false;
+  for (auto it = g_cpu_read_resolves.begin(); it != g_cpu_read_resolves.end();) {
+    if (it->base_page == base_page && it->end == end && it->width == width && it->height == height &&
+        it->format == format) {
+      it->proven = 0;
+      same = true;
+      ++it;
+    } else if (it->start < end && start < it->end) {
+      it = g_cpu_read_resolves.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (same && g_cpu_read_count.load(std::memory_order_relaxed) == g_cpu_read_resolves.size())
+    return;  // its bits are set already
+  if (!same) {
+    if (g_cpu_read_resolves.size() >= 512)  // never seen: the oldest goes
+      g_cpu_read_resolves.erase(g_cpu_read_resolves.begin());
+    g_cpu_read_resolves.push_back({start, end, base_page, width, height, format, 0});
+  }
+  RebuildCpuReadBitsLocked();
+}
+
+// Any thread: whether physical [pa, pa + bytes) touches memory a noted resolve wrote.
+bool CpuReadPending(u32 pa, u32 bytes) {
+  if (!g_cpu_read_count.load(std::memory_order_acquire) || !bytes || pa >= 0x20000000u)
+    return false;
+  const u32 first = pa >> 12;
+  const u32 last = u32(std::min<uint64_t>((uint64_t(pa) + bytes - 1) >> 12, kCpuReadPages - 1));
+  for (u32 page = first; page <= last;) {
+    const uint64_t word = g_cpu_read_bits[page >> 6].load(std::memory_order_relaxed);
+    if (!word) {
+      page = (page | 63) + 1;
+      continue;
+    }
+    if (word & (1ull << (page & 63)))
+      return true;
+    ++page;
+  }
+  return false;
+}
+
+// The render thread, State().mutex held, right after a resolve to level 0 ran (QueueResolveReadbackLocked): the cards
+// its memory had are taken, so a CPU write from here on is told from the ones before.
+void NoteResolveCardsLocked(const HostTexture *dest) {
+  if (!dest || !dest->base_page || !g_cpu_read_count.load(std::memory_order_acquire))
+    return;
+  std::lock_guard lock(g_cpu_read_mutex);
+  for (CpuReadResolve &r : g_cpu_read_resolves)
+    if (r.base_page == dest->base_page) {
+      GuestRangeCardsClean(GuestPhysicalPtr<const u8>(r.start), r.end - r.start, 0);
+      r.proven = CardsInterval() + 1;
+    }
+}
+
+// The render thread (render_thread::QueueUnlocked from wc14_before_gpu_read): the noted resolves over physical
+// [pa, pa + bytes) read back into guest memory, waited for. kind: 0 memcpy, 1 XGUntileSurface, 2 the crowd sampler.
+void ReadBackResolvesForCpu(u32 pa, u32 bytes, u32 kind) {
+  std::vector<CpuReadResolve> hits;
+  {
+    std::lock_guard lock(g_cpu_read_mutex);
+    const uint64_t end = uint64_t(pa) + bytes;
+    for (auto it = g_cpu_read_resolves.begin(); it != g_cpu_read_resolves.end();) {
+      if (it->start < end && pa < it->end) {
+        hits.push_back(*it);
+        it = g_cpu_read_resolves.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    if (hits.empty())
+      return;
+    RebuildCpuReadBitsLocked();
+  }
+  static const char *const kKinds[] = {"memcpy", "XGUntileSurface", "crowd sampler"};
+  const char *const what = kKinds[kind < 3 ? kind : 0];
+  auto &s = State();
+  std::lock_guard lock(s.mutex);
+  u32 queued = 0;
+  for (const CpuReadResolve &h : hits) {
+    // The CPU wrote this memory after the resolve ran: its data is the newer (the memory reused).
+    if (h.proven && !GuestRangeCardsClean(GuestPhysicalPtr<const u8>(h.start), h.end - h.start, h.proven)) {
+      std::lock_guard stats(g_cpu_read_mutex);
+      ++g_cpu_read_stats.written_by_cpu;
+      continue;
+    }
+    HostTexture *t = S4ResolveTargetByPageLocked(h.base_page);
+    const bool format_ok = h.format == u32(GpuTextureFormat::Fmt8_8_8_8) || h.format == u32(GpuTextureFormat::Fmt8);
+    if (!t || !t->texture || t->dimension != TextureDimension::Tex2D || t->stacked || !format_ok ||
+        u32(t->guest_format) != h.format || t->host_format != plume::RenderFormat::R8G8B8A8_UNORM ||
+        t->scale.Factor() != 1.0f || t->width != h.width || t->height != h.height) {
+      uint64_t n;
+      {
+        std::lock_guard stats(g_cpu_read_mutex);
+        n = ++g_cpu_read_stats.unsupported;
+      }
+      if (n <= 16 || (n & 0xFF) == 0)
+        RGPU_WARN("[wc14] CPU read ({}) of {:08X}+{:X}: the resolve there ({}x{} format {} at {:08X}) is not read back: "
+                  "{} (wc14_cpu_reads_resolves; {} so far)", what, pa, bytes, h.width, h.height, h.format, h.start,
+                  !t ? "no host destination" : !format_ok ? "format" : "its host texture differs", n);
+      continue;
+    }
+    if (!Video::EnsureCommandListLocked()) {
+      std::lock_guard stats(g_cpu_read_mutex);
+      ++g_cpu_read_stats.failed;
+      continue;
+    }
+    if (t->handed_from || t->held_current)
+      MaterialiseLocked(*t, false);  // the resolve left in its target's image, drawn into the destination
+    if (g_large_readbacks[s.frame].size() >= kLargeReadbackCount) {
+      SettleLargeReadbacksLocked();
+      if (!Video::EnsureCommandListLocked())
+        continue;
+    }
+    QueueLargeReadbackLocked(s, t);
+    ++queued;
+    uint64_t n;
+    {
+      std::lock_guard stats(g_cpu_read_mutex);
+      n = ++g_cpu_read_stats.read_back;
+    }
+    if (n <= 16 || (n & 0xFF) == 0) {
+      CpuReadStats st;
+      {
+        std::lock_guard stats(g_cpu_read_mutex);
+        st = g_cpu_read_stats;
+      }
+      RGPU_INFO("[wc14] CPU read ({}) of {:08X}+{:X}: resolve {}x{} format {} at {:08X} read back first ({} read back, "
+                "{} resolves noted, {} left to the CPU's writes, {} not readable, {} failed; wc14_cpu_reads_resolves)",
+                what, pa, bytes, h.width, h.height, h.format, h.start, n, st.noted, st.written_by_cpu, st.unsupported,
+                st.failed);
+    }
+  }
+  if (queued)
+    SettleLargeReadbacksLocked();
+}
+}  // namespace detail
 
 } // namespace renut::gpu
