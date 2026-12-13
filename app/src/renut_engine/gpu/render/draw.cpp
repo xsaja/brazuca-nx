@@ -24772,7 +24772,10 @@ void QueueLargeReadbackLocked(VideoState &s, HostTexture *dest) {
     }
   }
   if (!buffer) {
-    buffer = s.device->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(bytes)).release();
+    // wc14-nx (2026-12-14, prueba 26: the minigames at 5-7 fps): CPU-cached, as the memexport readback (plume: map()
+    // drops the range's lines first). Uncached, the texel loop below read 4 MB four bytes a load, ~150 ms a frame.
+    buffer = s.device->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(bytes, plume::RenderBufferFlag::HOST_CACHED))
+                 .release();
     if (!buffer)
       return;
     pool.emplace_back(bytes, buffer);
@@ -24805,6 +24808,32 @@ void CompleteLargeReadbacksLocked(uint32_t slot) {
     const u32 pitch = std::max<u32>(((r.desc0 >> 22) & 0x1FFu) * 32u, r.width);
     const bool tiled = (r.desc0 >> 31) != 0;
     const u32 endian = (r.desc1 >> 6) & 3u;
+    // wc14-nx (2026-12-14): 4-byte texels four at a time. In the tiled layout four texels from an x that is a multiple of
+    // 4 are 16 contiguous bytes (TiledOffset2D, every pitch: checked on the PC against the per-texel offsets), so one
+    // offset a run; the same values in the same places as the per-texel loop below.
+    if (r.bytes_per_texel == 4 && (r.width & 3u) == 0) {
+      for (u32 y = 0; y < r.height; ++y) {
+        const u8 *row = data + uint64_t(y) * r.row_texels * 4u;
+        for (u32 x = 0; x < r.width; x += 4) {
+          u32 v[4];
+          std::memcpy(v, row + x * 4u, 16);
+          for (u32 i = 0; i < 4; ++i) {
+            u32 t = v[i];
+            if (r.swap_rb)
+              t = (t & 0xFF00FF00u) | ((t >> 16) & 0xFFu) | ((t & 0xFFu) << 16);
+            switch (endian) {
+            case 1: t = ((t & 0x00FF00FFu) << 8) | ((t >> 8) & 0x00FF00FFu); break;
+            case 2: t = __builtin_bswap32(t); break;
+            case 3: t = (t << 16) | (t >> 16); break;
+            default: break;
+            }
+            v[i] = t;
+          }
+          const u32 at = tiled ? TiledOffset2D(x, y, pitch, 2) : (y * pitch + x) * 4u;
+          std::memcpy(guest + at, v, 16);
+        }
+      }
+    } else
     for (u32 y = 0; y < r.height; ++y) {
       const u8 *row = data + uint64_t(y) * r.row_texels * 4u;
       for (u32 x = 0; x < r.width; ++x) {
@@ -31291,7 +31320,44 @@ bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
   auto host_coord = [&](u32 g, u32 limit) { return std::min<u32>((g * num * 2u + den) / (den * 2u), limit); };
   static const bool alpha_ff = REXCVAR_GET(wc14_resolve_writeback_alpha_ff);
   uint64_t mean_sum[4] = {};
-  for (u32 y = 0; y < height; ++y) {
+  // wc14-nx (2026-12-14, prueba 26: "texels 118 ms" for a 1024x1024): at 1x each guest texel is its host texel (host_coord
+  // is the identity, the mean of one byte the byte), so no averaging; four texels a store (16 contiguous bytes in the
+  // tiled layout, as CompleteLargeReadbacksLocked). The same texels and statistics as the general loop below.
+  const bool fast = num == den && !wide && !dump && (width & 3u) == 0 && host_w >= width && host_h >= height;
+  if (fast) {
+    for (u32 y = 0; y < height; ++y) {
+      const u8 *row = data + size_t(y) * row_texels * 4;
+      for (u32 x = 0; x < width; x += 4) {
+        u8 run[16];
+        for (u32 i = 0; i < 4; ++i) {
+          u8 *texel = run + i * 4;
+          std::memcpy(texel, row + size_t(x + i) * 4, 4);
+          if (t->view_swap_red_blue)
+            std::swap(texel[0], texel[2]);
+          if (alpha_ff)
+            texel[3] = 0xFF;
+          for (u32 c = 0; c < 4; ++c)
+            mean_sum[c] += texel[c];
+          alpha_zero += texel[3] == 0;
+          alpha_full += texel[3] == 0xFF;
+          {  // up to four distinct colours (a flat image shows one), counted as the general loop counts them
+            const u32 rgb = u32(texel[0]) << 16 | u32(texel[1]) << 8 | texel[2];
+            bool known = false;
+            for (u32 k = 0; k < distinct_rgb && k < 4; ++k)
+              known |= first_rgb[k] == rgb;
+            if (!known) {
+              if (distinct_rgb < 4)
+                first_rgb[distinct_rgb] = rgb;
+              ++distinct_rgb;
+            }
+          }
+          SwapEndian(endian, texel, texel, 4);
+        }
+        std::memcpy(guest + TiledOffset2D(x, y, pitch, 2), run, 16);
+      }
+    }
+  }
+  for (u32 y = 0; !fast && y < height; ++y) {
     const u32 y0 = host_coord(y, host_h - 1), y1 = std::max(host_coord(y + 1, host_h), y0 + 1);
     for (u32 x = 0; x < width; ++x) {
       const u32 x0 = host_coord(x, host_w - 1), x1 = std::max(host_coord(x + 1, host_w), x0 + 1);
