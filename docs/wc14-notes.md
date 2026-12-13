@@ -318,6 +318,12 @@ How it was found: `readback_resolve_filter=` (empty, every resolve) showed the c
 `k_8_8_8_8:0x40000`. The default filter is now `k_8_8_8_8:0x400000,k_8_8_8_8:0x40000`
 (app/wc14_switch_defaults.toml, tools/play_pc.ps1); the match stays at 57-58 swaps per second on the PC.
 
+## The empty stands: the crowd cards cut by ssasr_oob_triangles
+
+In matches the stands showed seats and a few loose fans (heroes, stewards, flag bearers) but none of the crowd cards. The game did everything: the crowd phases (sub_8305A4C0: 0 visibility, 1 the imposter atlas, 2 the cards, 3 the rest) ran with every gate open, and phase 2 drew 8 instanced batches a frame (vertex shader ABE8CAF0, 858-1254 indices each: a 4-vertex card, the vertex shader takes the fan from the index and its data from stream 1). The render thread got the same batches with 6 indices: `ssasr_oob_triangles` (from another port: a particle batch whose indices ran past its vertices) cut every triangle past stream 0's fetch range, so one card a batch was left. `ssasr_oob_triangles = false` (app/wc14_switch_defaults.toml) brings the crowd back (prueba 22). The wide walk-out shots are now GPU-bound (~20 fps, GPU 36-40 ms a frame); the match camera stays at ~44 fps.
+
+How it was found: `wc14_crowd_diag` (d3d/hooks/state.cpp) logs the crowd gates and counts the draws each phase makes at the hook, with their shader pairs; frame captures miss fast-path draws, and the counts at the hook and at DrawStateLockedInner (a temporary log) disagreed: 1254 against 6.
+
 ## On the PC bench: the choppy commentary and the frame pacing (diagnosed, not fixed)
 
 Both measured in matches on the PC on 2026-12-06, then left for the Switch (the user's call: measure them there first).

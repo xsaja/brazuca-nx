@@ -18284,14 +18284,6 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
     NoteAnyTwin(device_state, call, replay);
   if (!g_ds_keys_ready) [[unlikely]]  // blur-nx (2026-11-17, audit #24)
     ReadDrawStateKeys();
-  {  // wc14-nx (2026-12-13, diagnostic, wc14_crowd_diag): the crowd cards' draws as the render thread gets them.
-    static std::atomic<uint32_t> wc14_logged{0};
-    const GuestDevice wd(device_state);
-    if (wd.valid() && wd.U32(d3d::kDeviceOffsetVertexShader) == 0xABE8CAF0u &&
-        wc14_logged.fetch_add(1, std::memory_order_relaxed) < 60) [[unlikely]]
-      RGPU_INFO("[wc14 crowd render] prim {} indexed {} base {} start index {} start vertex {} count {}", call.primitive,
-                call.indexed, call.base_vertex, call.start_index, call.start_vertex, call.count);
-  }
   {  // sasrt-nx (2026-11-11, port 82; its GPU list's row 4; UNTESTED), sasrt_gpu_skip_cull_both: before everything else
     const bool cull_both = g_ds_keys.cull_both;
     if (cull_both && SasrtCullBothLocked(device_state, call)) [[unlikely]]
