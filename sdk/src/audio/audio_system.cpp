@@ -80,10 +80,15 @@ std::atomic<int> g_trace_last_frame_zero{-1};  // audio_callback_trace: the last
 namespace {
 constexpr std::chrono::milliseconds kWorkerShutdownTimeout{500};
 std::atomic<HookBeforeFrame> g_hook_before_frame{nullptr};
+std::atomic<HookAfterFrame> g_hook_after_frame{nullptr};  // port 734
 }  // namespace
 
 void SetHookBeforeFrame(HookBeforeFrame hook) {
   g_hook_before_frame.store(hook, std::memory_order_release);
+}
+
+void SetHookAfterFrame(HookAfterFrame hook) {  // port 734
+  g_hook_after_frame.store(hook, std::memory_order_release);
 }
 
 AudioSystem::AudioSystem(runtime::FunctionDispatcher* function_dispatcher)
@@ -367,6 +372,10 @@ void AudioSystem::RunClientCallback(system::XHostThread* thread, size_t index, u
       trace_previous = trace_start;
       trace_lines.fetch_add(1, std::memory_order_relaxed);
     }
+  }
+  // Port 734: the frame is rendered and submitted (after the guest lock, before this client is free again).
+  if (const HookAfterFrame hook = g_hook_after_frame.load(std::memory_order_acquire)) {
+    hook(index);
   }
   if (own_worker) {
     own_dispatching_[index].store(false, std::memory_order_release);
