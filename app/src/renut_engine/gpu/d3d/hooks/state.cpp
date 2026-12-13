@@ -903,6 +903,52 @@ static void wc14_occlusion_batch_wait(u32 batch) {
 }
 BANJO_RENUT_HOOK(sub_824504B0, wc14_occlusion_batch_wait);
 
+// wc14-nx (2026-12-13, diagnostic, the missing crowd): the crowd's per-frame phases (sub_8305A4C0(self, phase, arg):
+// 0 visibility sub_83058A88 + animation, 1 render sub_8303B788, 2 imposters sub_8301A4F8, 3 sub_8303B230). Each
+// phase runs only if self's vtable[8] says so, state+24 is 0 and *(self+12) byte 0 is set (state = *(*(self+12)+104));
+// phases 1-3 also need state+25, which visibility sets once a section (state+2336+i*416, +4000, +4416) has +208 set.
+// Render also needs the lighter (state+4844) ready and state+4832. Logged every 3 s per phase, after the call.
+REXCVAR_DEFINE_BOOL(wc14_crowd_diag, false, "WC14/Diagnostics",
+                    "Logs the crowd's per-frame gates every 3 s (why no crowd is drawn)");
+REX_IMPORT(__imp__sub_8305A4C0, wc14_crowd_phase_original, void(u32, u32, u32));
+static void wc14_crowd_phase(u32 self, u32 phase, u32 arg) {
+  static const bool on = REXCVAR_GET(wc14_crowd_diag);
+  if (!on) {
+    wc14_crowd_phase_original(self, phase, arg);
+    return;
+  }
+  static std::atomic<uint32_t> calls[5];
+  static std::atomic<int64_t> next_ms[5];
+  static std::atomic<uint32_t> lines{0};
+  const u32 p = phase < 4 ? phase : 4;
+  const uint32_t n = calls[p].fetch_add(1, std::memory_order_relaxed) + 1;
+  wc14_crowd_phase_original(self, phase, arg);
+  const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch()).count();
+  int64_t due = next_ms[p].load(std::memory_order_relaxed);
+  if (now < due || !next_ms[p].compare_exchange_strong(due, now + 3000) || lines.fetch_add(1) > 600) return;
+  auto u32at = [](u32 a) -> u32 { return a ? u32(*GuestPtr<const be_u32>(a)) : 0u; };
+  auto u8at = [](u32 a) -> u32 { return a ? u32(*GuestPtr<const u8>(a)) : 0u; };
+  const u32 vt = u32at(self);
+  const u32 obj12 = u32at(self + 12);
+  const u32 st = obj12 ? u32at(obj12 + 104) : 0;
+  RGPU_INFO("[wc14 crowd] phase {} call {} self {:08X} vt8 {:08X} obj12 {:08X} (byte0 {}) state {:08X}: +24 {} +25 {} "
+            "+4832 {:08X} lighter {:08X} +680 {} masks {:02X}{:02X}{:02X}{:02X} +4885/6 {} {} arg {:08X}",
+            phase, n, self, u32at(vt + 32), obj12, u8at(obj12), st, u8at(st + 24), u8at(st + 25), u32at(st + 4832),
+            u32at(st + 4844), u32at(st + 680), u8at(st + 4880), u8at(st + 4881), u8at(st + 4882), u8at(st + 4883),
+            u8at(st + 4885), u8at(st + 4886), arg);
+  if (!st || (phase != 0 && phase != 1)) return;
+  static const u32 kSections[6] = {2336, 2752, 3168, 3584, 4000, 4416};
+  for (u32 off : kSections) {
+    const u32 s = st + off;
+    const u32 table = u32at(s + 400);
+    RGPU_INFO("[wc14 crowd]   section +{}: vt {:08X} enabled {} mask {:08X}{:08X} listed {} batches {} table {:08X}",
+              off, u32at(s), u8at(s + 208), u32at(s + 216), u32at(s + 220),
+              (u32at(s + 300) - u32at(s + 296)) / 4u, table ? u8at(table + 8) : 0u, table);
+  }
+}
+BANJO_RENUT_HOOK(sub_8305A4C0, wc14_crowd_phase);
+
 // blur-nx (2026-11-10/11, port 76; its key 213): D3DQuery_GetData(query, data, size, flags) at the game's own address:
 // the answer above, then the game's GetData (its __imp__), whose result the game gets. Under the emulated renderer the
 // game's GetData alone (BANJO_RENUT_HOOK). One line in the hook list: RENUT_D3DQUERY_GETDATA_HOOK(sub_8224CD70);
