@@ -25926,6 +25926,16 @@ void ReadBackResolvesForCpu(u32 pa, u32 bytes, u32 kind) {
 // its target's image is drawn out first. Submits the open command list and waits for the GPU. Called on the render
 // thread from the game thread's texture lock (wc14_resolve_writeback, d3d/hooks/resource.cpp). Returns false for any
 // other texture (left as it was) and when a hand-over could not be drawn out (not published; the next lock retries).
+// wc14-nx (2026-12-13, the seventh run: Brazil's collar still broken): the first N 1024x1024 (the kit composite) and
+// 256x256 write-backs saved as TGA pictures next to the NRO (dump/wb_NN_<texture>_<w>x<h>.tga, the texels as written,
+// before the byte swap: R G B A), and guest memory read back after the write and compared texel by texel (the log's
+// "verify" count: 0 when the tiling and byte order round-trip). 0: off.
+REXCVAR_DEFINE_INT32(wc14_writeback_dump, 16, "wc14-nx/Debug",
+                     "Diagnostic: the first N kit-size (1024x1024, 256x256) resolve write-backs saved as TGA pictures "
+                     "in dump/ next to the NRO, and checked against guest memory after the write. 0: off")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+void S4QueueFile(std::filesystem::path path, std::vector<u8> bytes);  // the capture writer (above)
+
 // wc14-nx (2026-12-13, the fifth run: a small copy of the shirt name over the name): the levels above 0 a resolve was
 // copied into (port 628), written to their guest memory as level 0 is: the level's layout (a packed tail's offset
 // included), 8 bits a channel, the fetch's byte order and tiling. Each level's mask bit cleared once written.
@@ -26087,6 +26097,13 @@ bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
   const u8 *data = wb_copy.data();
   const auto wb_t2 = std::chrono::steady_clock::now();
   uint32_t alpha_zero = 0, alpha_full = 0, distinct_rgb = 0;
+  static const int32_t dump_max = REXCVAR_GET(wc14_writeback_dump);
+  static int32_t dumped = 0;
+  const bool dump = dump_max > 0 && dumped < dump_max &&
+                    ((width == 1024 && height == 1024) || (width == 256 && height == 256));
+  std::vector<u8> dump_texels;
+  if (dump)
+    dump_texels.resize(size_t(width) * height * 4);
   u32 first_rgb[4] = {};
   const u32 num = RenderScale::kNumerators[t->scale.code], den = RenderScale::kDenominators[t->scale.code];
   auto host_coord = [&](u32 g, u32 limit) { return std::min<u32>((g * num * 2u + den) / (den * 2u), limit); };
@@ -26132,9 +26149,45 @@ bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
           ++distinct_rgb;
         }
       }
+      if (dump)
+        std::memcpy(&dump_texels[(size_t(y) * width + x) * 4], texel, 4);
       SwapEndian(endian, texel, texel, 4);
       std::memcpy(guest + TiledOffset2D(x, y, pitch, 2), texel, 4);
     }
+  }
+  if (dump) {
+    const int32_t number = ++dumped;
+    uint32_t differ = 0, first_x = 0, first_y = 0;  // guest memory read back against what was written
+    for (u32 y = 0; y < height; ++y)
+      for (u32 x = 0; x < width; ++x) {
+        u8 back[4];
+        std::memcpy(back, guest + TiledOffset2D(x, y, pitch, 2), 4);
+        SwapEndian(endian, back, back, 4);
+        if (std::memcmp(back, &dump_texels[(size_t(y) * width + x) * 4], 4) != 0 && differ++ == 0) {
+          first_x = x;
+          first_y = y;
+        }
+      }
+    std::vector<u8> tga(18 + dump_texels.size());
+    tga[2] = 2;  // uncompressed true colour
+    tga[12] = u8(width), tga[13] = u8(width >> 8), tga[14] = u8(height), tga[15] = u8(height >> 8);
+    tga[16] = 32;
+    tga[17] = 0x28;  // 8 alpha bits, top-left origin
+    for (size_t i = 0; i < size_t(width) * height; ++i) {  // TGA is B G R A
+      tga[18 + i * 4 + 0] = dump_texels[i * 4 + 2];
+      tga[18 + i * 4 + 1] = dump_texels[i * 4 + 1];
+      tga[18 + i * 4 + 2] = dump_texels[i * 4 + 0];
+      tga[18 + i * 4 + 3] = dump_texels[i * 4 + 3];
+    }
+    const std::filesystem::path dir = banjo::renut_gpu::NextToExecutable("dump");
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::filesystem::path file = dir / fmt::format("wb_{:02}_{:08X}_{}x{}.tga", number, texture_va, width, height);
+    RGPU_INFO("[wc14] write-back dump {}: {} (guest {:08X}, pitch {}, endian {}, swap red/blue {}); verify: {} texels "
+              "differ in guest memory{} (wc14_writeback_dump)", number, file.string(), base, pitch, endian,
+              t->view_swap_red_blue, differ,
+              differ ? fmt::format(", the first at {},{}", first_x, first_y) : std::string());
+    S4QueueFile(file, std::move(tga));
   }
   {
     static uint32_t logged = 0;
