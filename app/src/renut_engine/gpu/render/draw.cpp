@@ -29735,26 +29735,6 @@ struct HbResolveScope {
       ::renut::gpu::host_batch::Add(::renut::gpu::host_batch::kResolveTicksWork, total > dest ? total - dest : 0);
     }
 };
-// Port 628 (nier-nx 5b4f501f): a resolve copied into level 'level' of 'dest' (a destination with the guest's levels,
-// port 628's nier_resolve_dest_levels in textures.cpp), clipped to the level's size.
-static void CopyResolveIntoLevelLocked(plume::RenderCommandList *cmd, HostSurface *surface, HostTexture *dest,
-                                       u32 level, const plume::RenderRect &rect, u32 host_x, u32 host_y) {
-  const u32 level_w = std::max(1u, dest->alloc_width >> level);
-  const u32 level_h = std::max(1u, dest->alloc_height >> level);
-  if (host_x >= level_w || host_y >= level_h || rect.right <= rect.left || rect.bottom <= rect.top)
-    return;
-  const plume::RenderBox box(rect.left, rect.top, std::min(rect.right, rect.left + int32_t(level_w - host_x)),
-                             std::min(rect.bottom, rect.top + int32_t(level_h - host_y)));
-  TransitionSurfaceLocked(surface, plume::RenderTextureLayout::COPY_SOURCE);
-  TransitionTextureLocked(dest, plume::RenderTextureLayout::COPY_DEST);
-  cmd->copyTextureRegion(plume::RenderTextureCopyLocation::Subresource(dest->texture.get(), level, 0),
-                         plume::RenderTextureCopyLocation::Subresource(surface->texture.get()), host_x, host_y, 0, &box);
-  if (detail::g_level_resolve_copies++ < 16 || (detail::g_level_resolve_copies & 0xFFF) == 0)
-    RGPU_INFO("[renut] resolve into level {} of {:08X} copied: {}x{} at {},{} of {}x{} ({} levels; {} so far; "
-              "nier_resolve_dest_levels)", level, dest->guest_va, box.right - box.left, box.bottom - box.top, host_x,
-              host_y, level_w, level_h, dest->mip_levels, detail::g_level_resolve_copies);
-}
-
 static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearRect *source_rect,
                                      u32 dest_texture_va, const d3d::TextureFetchConstant *dest_format,
                                      i32 dest_x, i32 dest_y, u32 dest_level, u32 dest_slice,
