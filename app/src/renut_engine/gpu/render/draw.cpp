@@ -20102,6 +20102,13 @@ void CompleteLargeReadbacksLocked(uint32_t slot) {
   list.clear();
 }
 
+// wc14-nx (2026-12-13, the eighth run: the kit's stars beside the crest, the collar a tile off): a fetch constant's base
+// as physical memory. The 0xE0000000 view of physical memory is a page ahead (render/textures.cpp's store cards: F0AB7000
+// is physical 10AB8000); the low 29 bits alone wrote every kit write-back 4 KB early, one 32x32 tile to the left.
+inline u32 Wc14FetchPhysical(u32 address) {
+  return address >= 0xE0000000u ? address - 0xE0000000u + 0x1000u : address & 0x1FFFFFFFu;
+}
+
 // Port 626 (nier-nx 150a62c7, 2026-12-07; LoLrD/nier-nx): a small colour resolve into an 8_8_8_8 texture at any level,
 // read back to guest memory. NieR's auto exposure reads its luminance pyramid on the CPU (levels 3-8 of a 512x512
 // texture, 64x64 to 2x2, and an 8x8 target) with no lock; Renut keeps resolves on the host, the CPU read zeros and
@@ -20171,7 +20178,7 @@ bool QueueLevelReadbackLocked(VideoState &s, HostSurface *surface, HostTexture *
     return false;
   // The level's storage (a packed tail's included), where every texel written must lie.
   const uint64_t guest_bytes = uint64_t(layout.pitch_texels) * layout.height * 4u;
-  const u32 guest_pa = (layout.page << 12) + layout.offset;
+  const u32 guest_pa = Wc14FetchPhysical((layout.page << 12) + layout.offset);  // wc14-nx: the 0xE0000000 view
   if (uint64_t(guest_pa) + guest_bytes > 0x20000000ull)
     return false;
   plume::RenderBuffer *&buffer = g_level_readback_buffer[s.frame];
@@ -25961,7 +25968,7 @@ static void WriteBackResolvedLevelsLocked(HostTexture *t, u32 texture_va) {
     if (!layout.page || !layout.pitch_texels || !layout.height)
       continue;
     const uint64_t guest_bytes = uint64_t(layout.pitch_texels) * layout.height * 4u;
-    const u32 guest_pa = (layout.page << 12) + layout.offset;
+    const u32 guest_pa = detail::Wc14FetchPhysical((layout.page << 12) + layout.offset);
     u8 *guest = uint64_t(guest_pa) + guest_bytes <= 0x20000000ull ? GuestPhysicalPtr<u8>(guest_pa) : nullptr;
     if (!guest || !Video::EnsureCommandListLocked())
       continue;
@@ -26035,7 +26042,7 @@ bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
   const u32 base = fetch_words[1] & ~0xFFFu, endian = (fetch_words[1] >> 6) & 3, tiled = fetch_words[0] >> 31;
   const u32 width = (fetch_words[2] & 0x1FFF) + 1, height = ((fetch_words[2] >> 13) & 0x1FFF) + 1;
   const u32 pitch = ((fetch_words[0] >> 22) & 0x1FF) * 32;
-  u8 *guest = base ? GuestPhysicalPtr<u8>(base) : nullptr;
+  u8 *guest = base ? GuestPhysicalPtr<u8>(detail::Wc14FetchPhysical(base)) : nullptr;  // wc14-nx: the 0xE0000000 view
   const char *why = !t ? "no host texture" : !t->texture ? "no host image" : !t->gpu_written ? "not drawn by the GPU"
                   : t->stacked ? "stacked" : t->dimension != TextureDimension::Tex2D ? "not 2D"
                   : t->guest_format != GpuTextureFormat::Fmt8_8_8_8 ? "guest format"

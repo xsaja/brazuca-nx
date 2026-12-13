@@ -396,7 +396,10 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
       const u32 width = (w2 & 0x1FFFu) + 1, height = ((w2 >> 13) & 0x1FFFu) + 1;
       if ((w1 & 0x3Fu) == 6) {  // wc14-nx (2026-12-13): its physical extent, for a read by address (the crowd)
         const u32 tiled_pitch = std::max(((t->Format.dword[0] >> 22) & 0x1FFu) * 32u, (width + 31u) & ~31u);
-        wc14::cpu_reads::NoteResolveRange(dest_texture, w1 & ~0xFFFu, tiled_pitch * ((height + 31u) & ~31u) * 4u);
+        // The physical base (the 0xE0000000 view is a page ahead), as PhysicalOfGuest gives the reads.
+        const u32 va = w1 & ~0xFFFu;
+        const u32 pa = va >= 0xE0000000u ? va - 0xE0000000u + 0x1000u : va & 0x1FFFFFFFu;
+        wc14::cpu_reads::NoteResolveRange(dest_texture, pa, tiled_pitch * ((height + 31u) & ~31u) * 4u);
       }
       if ((w1 & 0x3Fu) == 6 && detail::LargeReadbackResolveWaits(width, height)) {
         render_thread::QueueUnlocked([] {
