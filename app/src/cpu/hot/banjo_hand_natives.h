@@ -3135,4 +3135,28 @@ template <class S>
 
 }  // namespace n_82265C08
 
+// wc14-nx (2026-12-13, from natives/bangai-o: tools/natives_find.py matched both by signature in this game's image).
+// sub_82432130 here: the XDK C runtime's memmove (Bangai-O's sub_82424250, the same instructions): equal addresses
+// return at once, signed dst < src is memcpy's native (this game's memcpy sub_82431150 = N&B's n_82C111C0), any other
+// call declined (the backward copy runs as generated).
+namespace n_82424250 {
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
+  if (!On(kMemcpy)) [[unlikely]] return false;
+  const int32_t dst = ctx.r3.s32, src = ctx.r4.s32;
+  if (dst == src) return true;
+  if (dst > src) return false;
+  return n_82C111C0::Native(ctx, base, s);
+}
+}  // namespace n_82424250
+
+// sub_8245B468 here: Direct3D's vertex shader float-constant writer, frameless as Bangai-O's sub_8216E370 (XDK
+// 20209; this game's 21250 has the same instructions): the copy and the dirty mask, no stack slot written.
+namespace n_8216E370 {
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
+  return constants::Upload(ctx, base, s, 120, 0);  // (the base's Upload writes no stack slot)
+}
+}  // namespace n_8216E370
+
 }  // namespace banjo::hand
