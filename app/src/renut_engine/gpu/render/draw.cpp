@@ -20102,6 +20102,180 @@ void CompleteLargeReadbacksLocked(uint32_t slot) {
   list.clear();
 }
 
+// Port 626 (nier-nx 150a62c7, 2026-12-07; LoLrD/nier-nx): a small colour resolve into an 8_8_8_8 texture at any level,
+// read back to guest memory. NieR's auto exposure reads its luminance pyramid on the CPU (levels 3-8 of a 512x512
+// texture, 64x64 to 2x2, and an 8x8 target) with no lock; Renut keeps resolves on the host, the CPU read zeros and
+// opened the exposure all the way (a white town). A resolve of at most 16 KB of guest texels (64x64) into a 2D 8_8_8_8
+// texture is copied from its source target (8-bit or 16-bit UNORM, single-sampled, at most 128x128 host texels) after the
+// resolve and written to the level's guest memory once the slot's fence is waited (a frame or two late, as the other
+// readbacks): each guest texel the host texel at its centre (the render scale's), red and blue as the texture's view
+// has them, the level's tiling and byte order. Port 394's ssasr_resolve_readback_small (level 0, at most 16x16, at 1x)
+// takes what this one leaves (another format, multisampled). Hardened: nothing written past the level's storage or the
+// guest's physical memory; 16 a frame. nier_resolve_level_readback = false: as before.
+REXCVAR_DEFINE_BOOL(nier_resolve_level_readback, true, "Renut",
+                    "A colour resolve of at most 16 KB into an 8_8_8_8 texture, at any level, is also copied from its "
+                    "target back to guest memory when its frame's GPU work is done, where the game's CPU reads it (an "
+                    "exposure's luminance pyramid; nier-nx). false: kept on the host only (the 8x8 small readback of "
+                    "ssasr_resolve_readback_small still runs)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+struct LevelReadback {
+  u32 guest_pa, guest_bytes, offset, host_width, host_height, width, height, x, y, pitch, endian, level;
+  plume::RenderFormat format;
+  bool tiled, swap_red_blue;
+};
+constexpr u32 kLevelReadbackSide = 128, kLevelReadbackStride = kLevelReadbackSide * kLevelReadbackSide * 8,
+              kLevelReadbackCount = 16, kLevelReadbackGuestBytes = 16 * 1024;
+std::vector<LevelReadback> g_level_readbacks[kFramesInFlight];
+plume::RenderBuffer *g_level_readback_buffer[kFramesInFlight] = {};  // kept until exit
+uint64_t g_level_readbacks_done = 0;
+
+u32 LevelReadbackTexelBytes(plume::RenderFormat format) {
+  switch (format) {
+  case plume::RenderFormat::R16G16B16A16_UNORM:
+    return 8;
+  case plume::RenderFormat::R8G8B8A8_UNORM:
+    return 4;
+  default:
+    return 0;
+  }
+}
+
+bool QueueLevelReadbackLocked(VideoState &s, HostSurface *surface, HostTexture *dest, u32 dest_texture_va,
+                              const plume::RenderRect &rect, u32 width, u32 height, u32 x, u32 y, u32 level) {
+  static const bool on = REXCVAR_GET(nier_resolve_level_readback);
+  if (!on || !surface || !dest || !width || !height || uint64_t(width) * height * 4 > kLevelReadbackGuestBytes)
+    return false;
+  const u32 host_width = u32(rect.right - rect.left), host_height = u32(rect.bottom - rect.top);
+  const u32 texel_bytes = LevelReadbackTexelBytes(surface->format);
+  if (!texel_bytes || !surface->texture || surface->samples != plume::RenderSampleCount::COUNT_1 ||
+      dest->guest_format != GpuTextureFormat::Fmt8_8_8_8 || dest->dimension != TextureDimension::Tex2D ||
+      dest->stacked || !host_width || !host_height || host_width > kLevelReadbackSide ||
+      host_height > kLevelReadbackSide) {
+    static uint32_t logged = 0;
+    if (LogLimited(logged, 8))
+      RGPU_INFO("[renut] small resolve into {:08X} level {} ({}x{}, host {}x{}) not read back: source format {}, "
+                "samples {}, guest format {}, dimension {} (nier_resolve_level_readback)", dest_texture_va, level, width,
+                height, host_width, host_height, u32(surface->format), u32(surface->samples), u32(dest->guest_format),
+                u32(dest->dimension));
+    return false;
+  }
+  std::vector<LevelReadback> &list = g_level_readbacks[s.frame];
+  if (list.size() >= kLevelReadbackCount)
+    return false;
+  const auto *header = GuestPtr<const d3d::BaseTexture>(dest_texture_va);
+  if (!header)
+    return false;
+  const TextureFetch fetch = TextureFetch::FromHeader(header->Format);
+  const TextureLevelLayout layout = GetTextureLevelLayout(fetch, level);
+  if (!layout.page || !layout.pitch_texels || !layout.height)
+    return false;
+  // The level's storage (a packed tail's included), where every texel written must lie.
+  const uint64_t guest_bytes = uint64_t(layout.pitch_texels) * layout.height * 4u;
+  const u32 guest_pa = (layout.page << 12) + layout.offset;
+  if (uint64_t(guest_pa) + guest_bytes > 0x20000000ull)
+    return false;
+  plume::RenderBuffer *&buffer = g_level_readback_buffer[s.frame];
+  if (!buffer)
+    buffer = s.device
+                 ->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(uint64_t(kLevelReadbackStride) *
+                                                                        kLevelReadbackCount))
+                 .release();
+  if (!buffer)
+    return false;
+  const u32 offset = u32(list.size()) * kLevelReadbackStride;
+  TransitionSurfaceLocked(surface, plume::RenderTextureLayout::COPY_SOURCE);
+  const plume::RenderBox box(rect.left, rect.top, rect.right, rect.bottom);
+  s.command_list->copyTextureRegion(
+      plume::RenderTextureCopyLocation::PlacedFootprint(buffer, surface->format, host_width, host_height, 1,
+                                                         kLevelReadbackSide, offset),
+      plume::RenderTextureCopyLocation::Subresource(surface->texture.get()), 0, 0, 0, &box);
+  list.push_back({guest_pa, u32(guest_bytes), offset, host_width, host_height, width, height, x + layout.tail_x_blocks,
+                  y + layout.tail_y_blocks, layout.pitch_texels, fetch.Endian(), level, surface->format, fetch.Tiled(),
+                  dest->view_swap_red_blue});
+  g_bound.framebuffer = nullptr;  // the copy ends any render pass
+  return true;
+}
+
+u8 LevelReadbackUnorm16(const u8 *p) {
+  u16 v;
+  std::memcpy(&v, p, 2);
+  return u8((u32(v) * 255u + 32767u) / 65535u);
+}
+
+void CompleteLevelReadbacksLocked(uint32_t slot) {
+  std::vector<LevelReadback> &list = g_level_readbacks[slot];
+  if (list.empty())
+    return;
+  plume::RenderBuffer *buffer = g_level_readback_buffer[slot];
+  const plume::RenderRange range(0, uint64_t(kLevelReadbackStride) * kLevelReadbackCount);
+  if (const auto *data = buffer ? static_cast<const u8 *>(buffer->map(0, &range)) : nullptr) {
+    for (const LevelReadback &r : list) {
+      u8 *guest = GuestPhysicalPtr<u8>(r.guest_pa);
+      if (!guest)
+        continue;
+      const u32 texel_bytes = LevelReadbackTexelBytes(r.format);
+      u32 first = 0, outside = 0;
+      for (u32 y = 0; y < r.height; ++y) {
+        const u32 hy = std::min(r.host_height - 1, (2 * y + 1) * r.host_height / (2 * r.height));
+        for (u32 x = 0; x < r.width; ++x) {
+          const u32 hx = std::min(r.host_width - 1, (2 * x + 1) * r.host_width / (2 * r.width));
+          const u8 *t = data + r.offset + (hy * kLevelReadbackSide + hx) * texel_bytes;
+          u8 c[4];
+          if (texel_bytes == 8) {
+            for (u32 i = 0; i < 4; ++i)
+              c[i] = LevelReadbackUnorm16(t + 2 * i);
+          } else {
+            std::memcpy(c, t, 4);
+          }
+          if (r.swap_red_blue)
+            std::swap(c[0], c[2]);
+          u32 v = u32(c[0]) | u32(c[1]) << 8 | u32(c[2]) << 16 | u32(c[3]) << 24;
+          if (!x && !y)
+            first = v;
+          switch (r.endian) {
+          case 1: v = ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu); break;  // 8in16
+          case 2: v = __builtin_bswap32(v); break;                                // 8in32
+          case 3: v = (v << 16) | (v >> 16); break;                               // 16in32
+          default: break;
+          }
+          const u32 gx = r.x + x, gy = r.y + y;
+          const uint64_t at = r.tiled ? TiledOffset2D(gx, gy, r.pitch, 2) : (uint64_t(gy) * r.pitch + gx) * 4u;
+          if (at + 4 > r.guest_bytes) {
+            ++outside;
+            continue;
+          }
+          std::memcpy(guest + at, &v, 4);
+        }
+      }
+      if (g_level_readbacks_done++ < 16 || (g_level_readbacks_done & 0xFFF) == 0)
+        RGPU_INFO("[renut] level resolve readback {}: level {} {}x{} (host {}x{}, format {}) to guest {:08X} at {},{} "
+                  "({}, pitch {}, endian {}), texel 0 {:08X}, {} outside the level skipped (nier_resolve_level_readback)",
+                  g_level_readbacks_done, r.level, r.width, r.height, r.host_width, r.host_height, u32(r.format),
+                  r.guest_pa, r.x, r.y, r.tiled ? "tiled" : "linear", r.pitch, r.endian, first, outside);
+    }
+    buffer->unmap();
+  }
+  list.clear();
+}
+
+// Port 627 (nier-nx 352ee7f3): a colour resolve into a texture level other than 0 that no path below writes into that
+// level: the deko3d resolve draw and the plain copy wrote it over level 0's top left (small copies of the scene stacked in
+// NieR's corner on the Switch). Port 628's copy writes such a resolve into its own level where it can; otherwise none is
+// written on the host (the guest's level stays as the CPU and port 626 leave it). nier_resolve_level_host_skip = false:
+// written as before.
+REXCVAR_DEFINE_BOOL(nier_resolve_level_host_skip, true, "Renut",
+                    "A colour resolve into a texture level other than 0 is not drawn over level 0 (no path here wrote "
+                    "that level: the deko3d draw and the plain copy wrote level 0's top left; nier-nx). false: as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+bool SkipLevelResolveOnHost(u32 level) {
+  static const bool on = REXCVAR_GET(nier_resolve_level_host_skip);
+  return on && level != 0;
+}
+uint64_t g_level_resolve_copies = 0;
+// wc14-nx (2026-12-13): the levels above 0 a resolve was copied into (port 628), per destination, until
+// WriteBackResolvedTextureLocked writes them to guest memory (the kit composite's name, resolved into level 1 too).
+std::unordered_map<const HostTexture *, u32> g_resolved_levels;
+
 bool ReadbackDestination(const HostTexture *dest) {
   return banjo::renut_gpu::ResolveReadbackOn() && dest && dest->width == 1 && dest->height == 1 &&
          dest->host_format == plume::RenderFormat::R32_FLOAT;
@@ -20203,6 +20377,7 @@ void NoteLargeReadbacksSettled() { ++g_large_readbacks_settled; }
 
 void CompleteResolveReadbacksLocked(uint32_t slot) {
   CompleteSmallReadbacksLocked(slot);  // ssasr-nx (2026-11-28)
+  CompleteLevelReadbacksLocked(slot);  // port 626 (nier_resolve_level_readback)
   CompleteLargeReadbacksLocked(slot);  // wc14-nx (2026-12-07)
   std::vector<ResolveReadback> &list = g_resolve_readbacks[slot];
   if (list.empty())
@@ -24524,6 +24699,28 @@ void ResolveTargetsLocked(const u32 *targets, u32 flags, const ClearRect *source
                            dest_slice, clear_color, clear_depth, clear_stencil);
 }
 
+// Port 628 (nier-nx 5b4f501f): a resolve copied into level 'level' of 'dest' (a destination with the guest's levels,
+// port 628's nier_resolve_dest_levels in textures.cpp), clipped to the level's size.
+static void CopyResolveIntoLevelLocked(plume::RenderCommandList *cmd, HostSurface *surface, HostTexture *dest,
+                                       u32 level, const plume::RenderRect &rect, u32 host_x, u32 host_y) {
+  const u32 level_w = std::max(1u, dest->alloc_width >> level);
+  const u32 level_h = std::max(1u, dest->alloc_height >> level);
+  if (host_x >= level_w || host_y >= level_h || rect.right <= rect.left || rect.bottom <= rect.top)
+    return;
+  const plume::RenderBox box(rect.left, rect.top, std::min(rect.right, rect.left + int32_t(level_w - host_x)),
+                             std::min(rect.bottom, rect.top + int32_t(level_h - host_y)));
+  TransitionSurfaceLocked(surface, plume::RenderTextureLayout::COPY_SOURCE);
+  TransitionTextureLocked(dest, plume::RenderTextureLayout::COPY_DEST);
+  cmd->copyTextureRegion(plume::RenderTextureCopyLocation::Subresource(dest->texture.get(), level, 0),
+                         plume::RenderTextureCopyLocation::Subresource(surface->texture.get()), host_x, host_y, 0, &box);
+  detail::g_resolved_levels[dest] |= 1u << level;  // wc14-nx (2026-12-13): written back with level 0 (wc14_resolve_writeback)
+  if (detail::g_level_resolve_copies++ < 16 || (detail::g_level_resolve_copies & 0xFFF) == 0)
+    RGPU_INFO("[renut] resolve into level {} of {:08X} copied: {}x{} at {},{} of {}x{} ({} levels; {} so far; "
+              "nier_resolve_dest_levels)", level, dest->guest_va, box.right - box.left, box.bottom - box.top, host_x,
+              host_y, level_w, level_h, dest->mip_levels, detail::g_level_resolve_copies);
+}
+
+
 static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearRect *source_rect,
                                      u32 dest_texture_va, const d3d::TextureFetchConstant *dest_format,
                                      i32 dest_x, i32 dest_y, u32 dest_level, u32 dest_slice,
@@ -24949,7 +25146,16 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
                       surface->width, surface->height, exp_bias, exp_scale,
                       grid_alias || biased_slot != kInvalidDescriptor ? "" : ": not drawable here, copied without it");
         }
-        if (fused_drawn) {
+        if (dest_level != 0 && dest_level < dest->mip_levels && dest->extra_levels == 0 && !multisampled &&
+            !fused_from && exp_bias == 0 && slice == 0 && z == 0 && dest->host_format == surface->format &&
+            dest->scale == surface->scale) {
+          // Port 628 (nier-nx 5b4f501f, nier_resolve_dest_levels): into its own level of a destination that has the
+          // guest's levels (not host mips: extra_levels), of the target's format and scale.
+          CopyResolveIntoLevelLocked(cmd, surface, dest, dest_level, rect, host_x, host_y);
+          dest->resolve_signature = 0;
+        } else if (detail::SkipLevelResolveOnHost(dest_level)) {
+          dest->resolve_signature = 0;  // port 627: no path below writes that level
+        } else if (fused_drawn) {
           // gears-nx (2026-11-20, gears_fused_fp10_resolve; port 507): 7e3 encoded straight into dest.
         } else if (grid_alias && DrawSampleGridResolveLocked(grid_alias, dest, rect, host_x, host_y, grid_x, 2u, exp_scale)) {
           static uint32_t logged = 0;
@@ -25136,7 +25342,12 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
             BumpTexturePage(dest->base_page);
           }
         }
-        detail::QueueResolveReadbackLocked(s, dest, slice, z, dest_level);  // sasrt-nx (2026-10-30)
+        // Port 626 (nier_resolve_level_readback): a small resolve at any level read back from its target; otherwise
+        // sasrt-nx's 1x1 float and ssasr-nx's small level-0 readbacks, as before.
+        if (!(slice == 0 && z == 0 &&
+              detail::QueueLevelReadbackLocked(s, surface, dest, dest_texture_va, rect, u32(src.x2 - src.x1),
+                                               u32(src.y2 - src.y1), u32(dest_x), u32(dest_y), dest_level)))
+          detail::QueueResolveReadbackLocked(s, dest, slice, z, dest_level);  // sasrt-nx (2026-10-30)
         if (dest->extra_levels && LazyResolveMipsOn()) {
           // banjo-nx (2026-10-28, banjo_renut_lazy_resolve_mips; from sa2-nx): made where they are read
           // (FlushResolveMipsLocked), or before level 0 is written another way. Every way a draw takes a texture's words
@@ -25715,6 +25926,95 @@ void ReadBackResolvesForCpu(u32 pa, u32 bytes, u32 kind) {
 // its target's image is drawn out first. Submits the open command list and waits for the GPU. Called on the render
 // thread from the game thread's texture lock (wc14_resolve_writeback, d3d/hooks/resource.cpp). Returns false for any
 // other texture (left as it was) and when a hand-over could not be drawn out (not published; the next lock retries).
+// wc14-nx (2026-12-13, the fifth run: a small copy of the shirt name over the name): the levels above 0 a resolve was
+// copied into (port 628), written to their guest memory as level 0 is: the level's layout (a packed tail's offset
+// included), 8 bits a channel, the fetch's byte order and tiling. Each level's mask bit cleared once written.
+static void WriteBackResolvedLevelsLocked(HostTexture *t, u32 texture_va) {
+  auto &s = State();
+  auto it = detail::g_resolved_levels.find(t);
+  if (it == detail::g_resolved_levels.end())
+    return;
+  const u32 mask = it->second;
+  detail::g_resolved_levels.erase(it);
+  const auto *header = GuestPtr<const d3d::BaseTexture>(texture_va);
+  if (!header)
+    return;
+  const TextureFetch fetch = TextureFetch::FromHeader(header->Format);
+  const bool wide = t->host_format == plume::RenderFormat::R16G16B16A16_UNORM;
+  const u32 texel_bytes = wide ? 8u : 4u;
+  for (u32 level = 1; level < 16 && level < t->mip_levels; ++level) {
+    if (!(mask & (1u << level)))
+      continue;
+    const TextureLevelLayout layout = GetTextureLevelLayout(fetch, level);
+    const u32 gw = std::max(1u, t->width >> level), gh = std::max(1u, t->height >> level);
+    const u32 hw = std::max(1u, t->alloc_width >> level), hh = std::max(1u, t->alloc_height >> level);
+    if (!layout.page || !layout.pitch_texels || !layout.height)
+      continue;
+    const uint64_t guest_bytes = uint64_t(layout.pitch_texels) * layout.height * 4u;
+    const u32 guest_pa = (layout.page << 12) + layout.offset;
+    u8 *guest = uint64_t(guest_pa) + guest_bytes <= 0x20000000ull ? GuestPhysicalPtr<u8>(guest_pa) : nullptr;
+    if (!guest || !Video::EnsureCommandListLocked())
+      continue;
+    const u32 row_texels = (hw + 256u / texel_bytes - 1u) & ~(256u / texel_bytes - 1u);
+    std::unique_ptr<plume::RenderBuffer> readback =
+        s.device->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(uint64_t(row_texels) * hh * texel_bytes));
+    if (!readback)
+      continue;
+    TransitionTextureLocked(t, plume::RenderTextureLayout::COPY_SOURCE);
+    const plume::RenderBox box(0, 0, int32_t(hw), int32_t(hh));
+    s.command_list->copyTextureRegion(
+        plume::RenderTextureCopyLocation::PlacedFootprint(readback.get(), t->host_format, hw, hh, 1, row_texels, 0),
+        plume::RenderTextureCopyLocation::Subresource(t->texture.get(), level, 0), 0, 0, 0, &box);
+    TransitionTextureLocked(t, plume::RenderTextureLayout::SHADER_READ);
+    g_bound.framebuffer = nullptr;
+    detail::SubmitAndWaitLocked(s);
+    const plume::RenderRange range(0, uint64_t(row_texels) * hh * texel_bytes);
+    const auto *data = static_cast<const u8 *>(readback->map(0, &range));
+    if (!data) {
+      Video::RetireLocked(std::move(readback));
+      continue;
+    }
+    std::vector<u8> copy(data, data + size_t(row_texels) * hh * texel_bytes);
+    readback->unmap();
+    Video::RetireLocked(std::move(readback));
+    u32 outside = 0;
+    for (u32 y = 0; y < gh; ++y) {
+      const u32 hy = std::min(hh - 1, (2 * y + 1) * hh / (2 * gh));
+      for (u32 x = 0; x < gw; ++x) {
+        const u32 hx = std::min(hw - 1, (2 * x + 1) * hw / (2 * gw));
+        const u8 *src = copy.data() + (size_t(hy) * row_texels + hx) * texel_bytes;
+        u8 texel[4];
+        for (u32 c = 0; c < 4; ++c) {
+          if (wide) {
+            u16 v;
+            std::memcpy(&v, src + 2 * c, 2);
+            texel[c] = u8((u32(v) * 255u + 32767u) / 65535u);
+          } else {
+            texel[c] = src[c];
+          }
+        }
+        if (t->view_swap_red_blue)
+          std::swap(texel[0], texel[2]);
+        SwapEndian(fetch.Endian(), texel, texel, 4);
+        const u32 gx = x + layout.tail_x_blocks, gy = y + layout.tail_y_blocks;
+        const uint64_t at = fetch.Tiled() ? TiledOffset2D(gx, gy, layout.pitch_texels, 2)
+                                          : (uint64_t(gy) * layout.pitch_texels + gx) * 4u;
+        if (at + 4 > guest_bytes) {
+          ++outside;
+          continue;
+        }
+        std::memcpy(guest + at, texel, 4);
+      }
+    }
+    static uint32_t logged = 0;
+    if (logged++ < 32)
+      RGPU_INFO("[wc14] write-back {:08X} level {}: {}x{} (host {}x{}) to guest {:08X}{} ({}, pitch {}), {} outside "
+                "skipped (wc14_resolve_writeback)", texture_va, level, gw, gh, hw, hh, guest_pa,
+                layout.in_tail ? " (packed tail)" : "", fetch.Tiled() ? "tiled" : "linear", layout.pitch_texels,
+                outside);
+  }
+}
+
 REXCVAR_DEFINE_BOOL(wc14_resolve_writeback_alpha_ff, false, "wc14-nx/GPU",
                     "wc14_resolve_writeback: the written-back texels' alpha forced to 0xFF (a diagnostic: FIFA reads "
                     "the alpha as the light map's multiplier; 0xFF made Street12-NX's light maps white)")
@@ -25851,6 +26151,7 @@ bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
     }
   }
   Video::RetireLocked(std::move(readback));
+  WriteBackResolvedLevelsLocked(t, texture_va);
   return true;
 }
 
