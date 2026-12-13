@@ -429,3 +429,23 @@ inline literal was checked in the function it came from). Found here rather than
   bytes; the copy ran off its buffer into unmapped memory. The record now holds the snapshot's size. Kits: the readbacks
   are right per address (10AB8000 red, 196B5000 yellow at kit select), yet Venezuela's home shirt shows yellow: a
   capture at kit select is the next step.
+
+## datax.big and EASF (2026-12-13, tools/wc14_datax.py)
+
+datax.big (the shaders, the renderer's Lua, the inis) is the only encrypted archive; data0-7.big are plain. Each of its
+121 entries is wrapped in EASF, read out of default.xex:
+- **Header, 48 bytes:** "EASF", u32 plaintext size, the 8-byte key id "datax   ", the SHA-256 of the first 32
+  plaintext bytes (checked by the reader, sub_823D97E8).
+- **Cipher:** AES-128-CBC from byte 48, PKCS#7. The key is the game's own (not published).
+- **Inside:** EA chunked streams. "chunkzip" is raw deflate (shader.big, shaderboot.big); "chunklzx" is XMemCompress
+  LZX with a window of 2^17 (115 inis and Lua scripts; tools/xmem_lzx.py). splash.fsh is "chunkref", not read yet.
+- **Result:** `python -I tools/wc14_datax.py <game>/datax.big --out out/datax` gives 312 files in about 6 s, nested BIGs
+  in `<name>.d/`.
+  - shader.big holds 176 .fxo effects and shaderboot.big 15. Together they have **455 distinct Xenos shaders (154 vertex,
+    301 pixel), the same 455 as out/renut_shader_dump** (the captures). The build's shader set is complete; there is
+    no need for capture runs.
+- **Worth reading:**
+  - data/fifarna/lua: pass.lua, postfx.lua and settings.lua, plus assets/grass.lua, stadium.lua and crowd.lua (which
+    textures the pitch and the crowd bind);
+  - platform.ini: MSAA_MODE = 2, the render thread on processor 3, STADIUM_SIZE_MB=28;
+  - rna.ini: SKIP_BOOTFLOW and SERIALIZE, commented out.
