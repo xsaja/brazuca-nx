@@ -913,7 +913,13 @@ REXCVAR_DEFINE_BOOL(wc14_crowd_diag, false, "WC14/Diagnostics",
 // Draws (D3DDevice_DrawVertices / DrawIndexedVertices, d3d/hooks/draw.cpp) made on this thread inside a phase.
 static thread_local int g_wc14_crowd_phase = -1;
 static std::atomic<uint64_t> g_wc14_crowd_draws[4][3];  // draws, recorded into a command buffer, vertices/indices
-extern "C" void wc14_diag_note_draw(u32 count, bool recording) {
+// The shader pairs (guest addresses, as the frame capture's "draw call ... vs X ps Y" lines) of each phase's draws.
+struct Wc14CrowdPair {
+  std::atomic<uint64_t> key{0};  // vs << 32 | ps; 0: free
+  std::atomic<uint64_t> draws{0}, count{0}, min_count{~0ull}, max_count{0};
+};
+static Wc14CrowdPair g_wc14_crowd_pairs[4][16];
+extern "C" void wc14_diag_note_draw(u32 device, u32 count, bool recording) {
   const int p = g_wc14_crowd_phase;
   if (p < 0) [[likely]]
     return;
@@ -921,6 +927,22 @@ extern "C" void wc14_diag_note_draw(u32 count, bool recording) {
   if (recording)
     g_wc14_crowd_draws[p][1].fetch_add(1, std::memory_order_relaxed);
   g_wc14_crowd_draws[p][2].fetch_add(count, std::memory_order_relaxed);
+  const uint64_t key = uint64_t(u32(*GuestPtr<const be_u32>(device + d3d::kDeviceOffsetVertexShader))) << 32 |
+                       u32(*GuestPtr<const be_u32>(device + d3d::kDeviceOffsetPixelShader));
+  for (Wc14CrowdPair &e : g_wc14_crowd_pairs[p]) {
+    uint64_t k = e.key.load(std::memory_order_relaxed);
+    if (k == 0 && e.key.compare_exchange_strong(k, key))
+      k = key;
+    if (k != key)
+      continue;
+    e.draws.fetch_add(1, std::memory_order_relaxed);
+    e.count.fetch_add(count, std::memory_order_relaxed);
+    uint64_t lo = e.min_count.load(std::memory_order_relaxed);
+    while (count < lo && !e.min_count.compare_exchange_weak(lo, count)) {}
+    uint64_t hi = e.max_count.load(std::memory_order_relaxed);
+    while (count > hi && !e.max_count.compare_exchange_weak(hi, count)) {}
+    return;
+  }
 }
 REX_IMPORT(__imp__sub_8305A4C0, wc14_crowd_phase_original, void(u32, u32, u32));
 static void wc14_crowd_phase(u32 self, u32 phase, u32 arg) {
@@ -942,7 +964,7 @@ static void wc14_crowd_phase(u32 self, u32 phase, u32 arg) {
   const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                           std::chrono::steady_clock::now().time_since_epoch()).count();
   int64_t due = next_ms[p].load(std::memory_order_relaxed);
-  if (now < due || !next_ms[p].compare_exchange_strong(due, now + 3000) || lines.fetch_add(1) > 600) return;
+  if (now < due || !next_ms[p].compare_exchange_strong(due, now + 3000) || lines.fetch_add(1) > 1500) return;
   auto u32at = [](u32 a) -> u32 { return a ? u32(*GuestPtr<const be_u32>(a)) : 0u; };
   auto u8at = [](u32 a) -> u32 { return a ? u32(*GuestPtr<const u8>(a)) : 0u; };
   const u32 vt = u32at(self);
@@ -957,6 +979,14 @@ static void wc14_crowd_phase(u32 self, u32 phase, u32 arg) {
     RGPU_INFO("[wc14 crowd]   phase {} draws since start: {} ({} recorded into command buffers), {} vertices/indices",
               phase, g_wc14_crowd_draws[phase][0].load(), g_wc14_crowd_draws[phase][1].load(),
               g_wc14_crowd_draws[phase][2].load());
+  if (phase < 4)
+    for (const Wc14CrowdPair &e : g_wc14_crowd_pairs[phase]) {
+      const uint64_t k = e.key.load();
+      if (!k) break;
+      const uint64_t d = e.draws.load();
+      RGPU_INFO("[wc14 crowd]     vs {:08X} ps {:08X}: {} draws, count avg {} min {} max {}", u32(k >> 32), u32(k), d,
+                d ? e.count.load() / d : 0, e.min_count.load(), e.max_count.load());
+    }
   if (phase == 1 && st) {
     // The render's first gate: sub_82FDBDA8(*(state+4844)) = vtable[1]() || vtable[2]().
     const u32 l = u32at(st + 4844), lvt = u32at(l);
