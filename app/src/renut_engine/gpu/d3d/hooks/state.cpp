@@ -910,6 +910,18 @@ BANJO_RENUT_HOOK(sub_824504B0, wc14_occlusion_batch_wait);
 // Render also needs the lighter (state+4844) ready and state+4832. Logged every 3 s per phase, after the call.
 REXCVAR_DEFINE_BOOL(wc14_crowd_diag, false, "WC14/Diagnostics",
                     "Logs the crowd's per-frame gates every 3 s (why no crowd is drawn)");
+// Draws (D3DDevice_DrawVertices / DrawIndexedVertices, d3d/hooks/draw.cpp) made on this thread inside a phase.
+static thread_local int g_wc14_crowd_phase = -1;
+static std::atomic<uint64_t> g_wc14_crowd_draws[4][3];  // draws, recorded into a command buffer, vertices/indices
+extern "C" void wc14_diag_note_draw(u32 count, bool recording) {
+  const int p = g_wc14_crowd_phase;
+  if (p < 0) [[likely]]
+    return;
+  g_wc14_crowd_draws[p][0].fetch_add(1, std::memory_order_relaxed);
+  if (recording)
+    g_wc14_crowd_draws[p][1].fetch_add(1, std::memory_order_relaxed);
+  g_wc14_crowd_draws[p][2].fetch_add(count, std::memory_order_relaxed);
+}
 REX_IMPORT(__imp__sub_8305A4C0, wc14_crowd_phase_original, void(u32, u32, u32));
 static void wc14_crowd_phase(u32 self, u32 phase, u32 arg) {
   static const bool on = REXCVAR_GET(wc14_crowd_diag);
@@ -922,7 +934,11 @@ static void wc14_crowd_phase(u32 self, u32 phase, u32 arg) {
   static std::atomic<uint32_t> lines{0};
   const u32 p = phase < 4 ? phase : 4;
   const uint32_t n = calls[p].fetch_add(1, std::memory_order_relaxed) + 1;
+  const int outer = g_wc14_crowd_phase;
+  if (phase < 4)
+    g_wc14_crowd_phase = int(phase);
   wc14_crowd_phase_original(self, phase, arg);
+  g_wc14_crowd_phase = outer;
   const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                           std::chrono::steady_clock::now().time_since_epoch()).count();
   int64_t due = next_ms[p].load(std::memory_order_relaxed);
@@ -937,6 +953,17 @@ static void wc14_crowd_phase(u32 self, u32 phase, u32 arg) {
             phase, n, self, u32at(vt + 32), obj12, u8at(obj12), st, u8at(st + 24), u8at(st + 25), u32at(st + 4832),
             u32at(st + 4844), u32at(st + 680), u8at(st + 4880), u8at(st + 4881), u8at(st + 4882), u8at(st + 4883),
             u8at(st + 4885), u8at(st + 4886), arg);
+  if (phase < 4)
+    RGPU_INFO("[wc14 crowd]   phase {} draws since start: {} ({} recorded into command buffers), {} vertices/indices",
+              phase, g_wc14_crowd_draws[phase][0].load(), g_wc14_crowd_draws[phase][1].load(),
+              g_wc14_crowd_draws[phase][2].load());
+  if (phase == 1 && st) {
+    // The render's first gate: sub_82FDBDA8(*(state+4844)) = vtable[1]() || vtable[2]().
+    const u32 l = u32at(st + 4844), lvt = u32at(l);
+    RGPU_INFO("[wc14 crowd]   lighter {:08X}: vt {:08X} (vt1 {:08X} vt2 {:08X}) words {:08X} {:08X} {:08X} {:08X} "
+              "{:08X} {:08X} {:08X} {:08X}", l, lvt, u32at(lvt + 4), u32at(lvt + 8), u32at(l + 4), u32at(l + 8),
+              u32at(l + 12), u32at(l + 16), u32at(l + 20), u32at(l + 24), u32at(l + 28), u32at(l + 32));
+  }
   if (!st || (phase != 0 && phase != 1)) return;
   static const u32 kSections[6] = {2336, 2752, 3168, 3584, 4000, 4416};
   for (u32 off : kSections) {

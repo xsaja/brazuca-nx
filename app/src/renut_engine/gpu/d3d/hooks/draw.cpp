@@ -160,6 +160,9 @@ bool ReadVector4(u32 va, float out[4]) {
   return true;
 }
 
+// wc14-nx (2026-12-13, diagnostic): draws made inside the crowd's phases (state.cpp, wc14_crowd_diag).
+extern "C" void wc14_diag_note_draw(u32 count, bool recording);
+
 // void D3DDevice_DrawVertices(D3DDevice*, D3DPRIMITIVETYPE, UINT StartVertex,
 //                             UINT VertexCount) [0x821FB880]
 void D3DDevice_DrawVertices_hook(u32 device, u32 primitive, u32 start_vertex, u32 vertex_count) {
@@ -169,6 +172,7 @@ void D3DDevice_DrawVertices_hook(u32 device, u32 primitive, u32 start_vertex, u3
   call.primitive = primitive;
   call.start_vertex = start_vertex;
   call.count = vertex_count;
+  wc14_diag_note_draw(vertex_count, IsRecordingCommandBuffer(device));
   if (IsRecordingCommandBuffer(device))
     RecordDraw(device, call, 0, 0);
   else
@@ -187,6 +191,7 @@ void D3DDevice_DrawIndexedVertices_hook(u32 device, u32 primitive, u32 base_vert
   call.base_vertex = i32(base_vertex);
   call.start_index = start_index;
   call.count = index_count;
+  wc14_diag_note_draw(index_count, IsRecordingCommandBuffer(device));
   if (IsRecordingCommandBuffer(device))
     RecordDraw(device, call, 0, 0);
   else
