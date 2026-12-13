@@ -25769,13 +25769,25 @@ bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
       plume::RenderTextureCopyLocation::Subresource(t->texture.get()), 0, 0, 0, &box);
   TransitionTextureLocked(t, plume::RenderTextureLayout::SHADER_READ);
   g_bound.framebuffer = nullptr;  // the copy ends any render pass
+  const auto wb_t0 = std::chrono::steady_clock::now();
   detail::SubmitAndWaitLocked(s);
+  const auto wb_t1 = std::chrono::steady_clock::now();
   const plume::RenderRange range(0, uint64_t(row_texels) * host_h * texel_bytes);
-  const auto *data = static_cast<const u8 *>(readback->map(0, &range));
-  if (!data) {
+  const auto *mapped = static_cast<const u8 *>(readback->map(0, &range));
+  if (!mapped) {
     Video::RetireLocked(std::move(readback));
     return false;
   }
+  // wc14-nx (2026-12-13, the first run: 0.4 s a 1024x1024 at the kit select): a readback buffer's memory is not cached
+  // on the CPU; one bulk copy to cached memory first, then the texel loop reads that.
+  static thread_local std::vector<u8> wb_copy;
+  wb_copy.resize(size_t(row_texels) * host_h * texel_bytes);
+  std::memcpy(wb_copy.data(), mapped, wb_copy.size());
+  readback->unmap();
+  const u8 *data = wb_copy.data();
+  const auto wb_t2 = std::chrono::steady_clock::now();
+  uint32_t alpha_zero = 0, alpha_full = 0, distinct_rgb = 0;
+  u32 first_rgb[4] = {};
   const u32 num = RenderScale::kNumerators[t->scale.code], den = RenderScale::kDenominators[t->scale.code];
   auto host_coord = [&](u32 g, u32 limit) { return std::min<u32>((g * num * 2u + den) / (den * 2u), limit); };
   static const bool alpha_ff = REXCVAR_GET(wc14_resolve_writeback_alpha_ff);
@@ -25807,6 +25819,19 @@ bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
         texel[3] = 0xFF;
       for (u32 c = 0; c < 4; ++c)
         mean_sum[c] += texel[c];
+      alpha_zero += texel[3] == 0;
+      alpha_full += texel[3] == 0xFF;
+      {  // up to four distinct colours (a flat image shows one)
+        const u32 rgb = u32(texel[0]) << 16 | u32(texel[1]) << 8 | texel[2];
+        bool known = false;
+        for (u32 i = 0; i < distinct_rgb && i < 4; ++i)
+          known |= first_rgb[i] == rgb;
+        if (!known) {
+          if (distinct_rgb < 4)
+            first_rgb[distinct_rgb] = rgb;
+          ++distinct_rgb;
+        }
+      }
       SwapEndian(endian, texel, texel, 4);
       std::memcpy(guest + TiledOffset2D(x, y, pitch, 2), texel, 4);
     }
@@ -25815,12 +25840,16 @@ bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]) {
     static uint32_t logged = 0;
     if (logged++ < 200) {
       const uint64_t n = uint64_t(width) * height;
-      RGPU_INFO("[wc14] write-back mean {:08X} {}x{} ({}, host {}x{}): {} {} {} {} (wc14_resolve_writeback)", texture_va,
-                width, height, tiled ? "tiled" : "linear header", host_w, host_h, mean_sum[0] / n, mean_sum[1] / n,
-                mean_sum[2] / n, mean_sum[3] / n);
+      const auto wb_t3 = std::chrono::steady_clock::now();
+      auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+      RGPU_INFO("[wc14] write-back mean {:08X} {}x{} ({}, host {}x{}, guest {:08X}): {} {} {} {}; alpha 0 in {} texels, "
+                "0xFF in {}; {} colours (first {:06X} {:06X} {:06X} {:06X}); GPU {:.1f} ms, copy {:.1f} ms, texels "
+                "{:.1f} ms (wc14_resolve_writeback)", texture_va, width, height, tiled ? "tiled" : "linear header",
+                host_w, host_h, base, mean_sum[0] / n, mean_sum[1] / n, mean_sum[2] / n, mean_sum[3] / n, alpha_zero,
+                alpha_full, distinct_rgb, first_rgb[0], first_rgb[1], first_rgb[2], first_rgb[3], ms(wb_t1 - wb_t0),
+                ms(wb_t2 - wb_t1), ms(wb_t3 - wb_t2));
     }
   }
-  readback->unmap();
   Video::RetireLocked(std::move(readback));
   return true;
 }

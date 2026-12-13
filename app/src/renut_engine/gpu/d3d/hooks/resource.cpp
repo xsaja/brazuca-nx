@@ -57,6 +57,8 @@ using namespace renut::gpu;
 namespace renut::gpu {
 // wc14-nx (2026-12-13): render/draw.cpp, wc14_resolve_writeback (LockResource below). Declared here only (draw.h unchanged).
 bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]);
+// wc14-nx (2026-12-13): d3d/hooks/draw.cpp; the lock below and the crowd sampler's read by address.
+bool WriteBackForCpuRead(u32 texture, u32 flags, const char *who);
 }  // namespace renut::gpu
 
 // N&B's XMemFree (0x822089F0), its own allocator (not D3D code): for the
@@ -743,51 +745,12 @@ u32 LockResource(u32 resource, u32 mip_lock, u32 base_address, u32 mip_address, 
   if (fence)
     native::BlockOnFence(native::GlobalDevice(), fence);
   // wc14-nx (2026-12-13, Street12-NX's street12_resolve_writeback): a lock of a texture the game resolved into since its
-  // last write-back: its resolved content to guest memory first, after everything the game queued (the resolve
-  // included) has run and the GPU has finished it. Read-only locks (0x10) and flags 0 (Street12-NX: FIFA locks its
-  // linear 128x128 crowd light-sample destination read-write to read it).
+  // last write-back: its resolved content to guest memory first (WriteBackForCpuRead, d3d/hooks/draw.cpp). Read-only
+  // locks (0x10) and flags 0 (Street12-NX: FIFA locks its linear 128x128 crowd light-sample destination read-write).
   static const bool writeback_on = REXCVAR_GET(wc14_resolve_writeback);
-  if (writeback_on && ((common & 0xF) == 3 || (common & 0xF) == 4) && ((flags & 0x10) || flags == 0) &&
-      State().host_ready && !State().shutting_down.load(std::memory_order_acquire)) {
+  if (writeback_on && ((common & 0xF) == 3 || (common & 0xF) == 4) && ((flags & 0x10) || flags == 0)) {
     const u32 texture = ((common & 0xF) == 4 && (common & 0x40000000u) && u32(r[6])) ? u32(r[6]) : resource;
-    if (wc14::cpu_reads::ResolveEntry *e = wc14::cpu_reads::Find(texture, false)) {
-      if (e->written_resolves.load(std::memory_order_acquire) != e->resolves.load(std::memory_order_acquire)) {
-        u32 words[6];
-        for (u32 i = 0; i < 6; ++i)
-          words[i] = LoadU32(texture + 0x1C + 4 * i);
-        bool written = false, due = false;
-        const uint64_t t0 = wc14::cpu_reads::NowUs();
-        const uint32_t requested = e->resolves.load(std::memory_order_acquire);
-        render_thread::Queue([texture, e, requested, &words, &written, &due] {
-          const uint32_t executed = e->executed_resolves.load(std::memory_order_acquire);
-          if (executed != requested) {  // a resolve asked for, not run yet (or a recorded one run more often)
-            static uint32_t raced = 0;
-            if (raced++ < 32)
-              RGPU_INFO("[wc14] CPU read of {:08X}: {} resolves asked for, {} run, {} written back", texture, requested,
-                        executed, e->written_resolves.load(std::memory_order_relaxed));
-          }
-          if (e->written_resolves.load(std::memory_order_relaxed) == executed)
-            return;  // nothing new ran, or written already
-          due = true;
-          written = WriteBackResolvedTextureLocked(texture, words);
-          if (written)  // a failed write-back is tried again at the next lock
-            e->written_resolves.store(executed, std::memory_order_release);
-        });
-        render_thread::Drain();
-        if (!due)
-          written = true;  // guest memory holds what the last write-back wrote
-        static std::atomic<uint32_t> logged{0};
-        static std::atomic<uint64_t> count{0}, failed{0};
-        const uint64_t n = count.fetch_add(1, std::memory_order_relaxed) + 1;
-        if (!written)
-          failed.fetch_add(1, std::memory_order_relaxed);
-        if (logged.fetch_add(1, std::memory_order_relaxed) < 60 || (n & 255) == 0)
-          RGPU_INFO("[wc14] resolve write-back #{} of texture {:08X} ({}x{} format {}, lock flags {:X}) for a CPU read: "
-                    "{} in {} us ({} not written so far) (wc14_resolve_writeback)", n, texture,
-                    (words[2] & 0x1FFF) + 1, ((words[2] >> 13) & 0x1FFF) + 1, words[1] & 0x3F, flags,
-                    written ? "written" : "NOT written", wc14::cpu_reads::NowUs() - t0, failed.load());
-      }
-    }
+    WriteBackForCpuRead(texture, flags, "lock");
   }
   // Unless the lock is read-only or no-overwrite, D3D would then queue a GPU
   // cache invalidation of the range (into the ring, or for another thread a

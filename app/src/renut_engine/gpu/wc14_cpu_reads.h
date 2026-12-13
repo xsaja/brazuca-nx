@@ -66,4 +66,38 @@ inline void NoteResolve(uint32_t texture) {
   }
 }
 
+// wc14-nx (2026-12-13, the empty stands): the crowd's pixel sampler (sub_82FDD188) reads a resolved 256x256 surface by
+// address, not through a texture lock. The game thread notes each k_8_8_8_8 level-0 resolve's physical extent and
+// texture header here, so a read by address finds the texture to write back (FindByRange). The last 64.
+struct RangeEntry {
+  std::atomic<uint32_t> base{0}, bytes{0}, texture{0};
+};
+constexpr uint32_t kRanges = 64;
+inline RangeEntry g_ranges[kRanges];
+inline std::atomic<uint32_t> g_range_next{0};
+
+inline void NoteResolveRange(uint32_t texture, uint32_t base, uint32_t bytes) {
+  for (uint32_t i = 0; i < kRanges; ++i)  // the same texture again: its slot
+    if (g_ranges[i].texture.load(std::memory_order_relaxed) == texture) {
+      g_ranges[i].base.store(base, std::memory_order_relaxed);
+      g_ranges[i].bytes.store(bytes, std::memory_order_release);
+      return;
+    }
+  RangeEntry &e = g_ranges[g_range_next.fetch_add(1, std::memory_order_relaxed) % kRanges];
+  e.bytes.store(0, std::memory_order_relaxed);
+  e.base.store(base, std::memory_order_relaxed);
+  e.texture.store(texture, std::memory_order_relaxed);
+  e.bytes.store(bytes, std::memory_order_release);
+}
+
+inline uint32_t FindByRange(uint32_t pa) {
+  for (uint32_t i = 0; i < kRanges; ++i) {
+    const uint32_t bytes = g_ranges[i].bytes.load(std::memory_order_acquire);
+    const uint32_t base = g_ranges[i].base.load(std::memory_order_relaxed);
+    if (bytes && pa - base < bytes)
+      return g_ranges[i].texture.load(std::memory_order_relaxed);
+  }
+  return 0;
+}
+
 }  // namespace wc14::cpu_reads

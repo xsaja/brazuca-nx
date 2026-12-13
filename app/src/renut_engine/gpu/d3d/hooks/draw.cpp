@@ -394,6 +394,10 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
     if (const auto *t = GuestPtr<const d3d::BaseTexture>(dest_texture)) {
       const u32 w1 = t->Format.dword[1], w2 = t->Format.dword[2];
       const u32 width = (w2 & 0x1FFFu) + 1, height = ((w2 >> 13) & 0x1FFFu) + 1;
+      if ((w1 & 0x3Fu) == 6) {  // wc14-nx (2026-12-13): its physical extent, for a read by address (the crowd)
+        const u32 tiled_pitch = std::max(((t->Format.dword[0] >> 22) & 0x1FFu) * 32u, (width + 31u) & ~31u);
+        wc14::cpu_reads::NoteResolveRange(dest_texture, w1 & ~0xFFFu, tiled_pitch * ((height + 31u) & ~31u) * 4u);
+      }
       if ((w1 & 0x3Fu) == 6 && detail::LargeReadbackResolveWaits(width, height)) {
         render_thread::QueueUnlocked([] {
           if (!detail::LargeReadbackSlots())  // wc14-nx (2026-12-13): the resolve queued no readback
@@ -430,6 +434,64 @@ u32 PhysicalOfGuest(u32 va) {
 }
 }  // namespace
 
+// wc14-nx (2026-12-13, from Street12-NX's street12_resolve_writeback; was LockResource's own): a CPU read of a texture
+// the game resolved into since its last write-back gets its resolved content in guest memory first
+// (WriteBackResolvedTextureLocked), after everything the game queued (the resolve included) has run and the GPU has
+// finished it. The game thread waits. Returns whether guest memory now holds the newest resolve. 'who': the log's.
+REXCVAR_DEFINE_BOOL(wc14_crowd_sampler_writeback, true, "wc14-nx/GPU",
+                    "The crowd's pixel sampler (sub_82FDD188, a read by address of a resolved 256x256 surface) gets "
+                    "the resolved content in guest memory first, as a texture lock does (wc14_resolve_writeback). Off: "
+                    "it reads what guest memory held (the empty stands)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+}  // namespace (wc14-nx: reopened below; WriteBackForCpuRead has external linkage)
+namespace renut::gpu {
+bool WriteBackResolvedTextureLocked(u32 texture_va, u32 fetch_words[6]);  // render/draw.cpp
+bool WriteBackForCpuRead(u32 texture, u32 flags, const char *who) {
+  auto &st = State();
+  if (!st.host_ready || st.shutting_down.load(std::memory_order_acquire))
+    return false;
+  wc14::cpu_reads::ResolveEntry *e = wc14::cpu_reads::Find(texture, false);
+  if (!e || e->written_resolves.load(std::memory_order_acquire) == e->resolves.load(std::memory_order_acquire))
+    return true;  // not a resolve destination, or written back already
+  u32 words[6];
+  for (u32 i = 0; i < 6; ++i)
+    words[i] = LoadU32(texture + 0x1C + 4 * i);
+  bool written = false, due = false;
+  const uint64_t t0 = wc14::cpu_reads::NowUs();
+  const uint32_t requested = e->resolves.load(std::memory_order_acquire);
+  render_thread::Queue([texture, e, requested, &words, &written, &due] {
+    const uint32_t executed = e->executed_resolves.load(std::memory_order_acquire);
+    if (executed != requested) {  // a resolve asked for, not run yet (or a recorded one run more often)
+      static uint32_t raced = 0;
+      if (raced++ < 32)
+        RGPU_INFO("[wc14] CPU read of {:08X}: {} resolves asked for, {} run, {} written back", texture, requested,
+                  executed, e->written_resolves.load(std::memory_order_relaxed));
+    }
+    if (e->written_resolves.load(std::memory_order_relaxed) == executed)
+      return;  // nothing new ran, or written already
+    due = true;
+    written = WriteBackResolvedTextureLocked(texture, words);
+    if (written)  // a failed write-back is tried again at the next read
+      e->written_resolves.store(executed, std::memory_order_release);
+  });
+  render_thread::Drain();
+  if (!due)
+    written = true;  // guest memory holds what the last write-back wrote
+  static std::atomic<uint32_t> logged{0};
+  static std::atomic<uint64_t> count{0}, failed{0};
+  const uint64_t n = count.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (!written)
+    failed.fetch_add(1, std::memory_order_relaxed);
+  if (logged.fetch_add(1, std::memory_order_relaxed) < 60 || (n & 255) == 0)
+    RGPU_INFO("[wc14] resolve write-back #{} of texture {:08X} ({}x{} format {}, {} flags {:X}) for a CPU read: "
+              "{} in {} us ({} not written so far) (wc14_resolve_writeback)", n, texture, (words[2] & 0x1FFF) + 1,
+              ((words[2] >> 13) & 0x1FFF) + 1, words[1] & 0x3F, who, flags, written ? "written" : "NOT written",
+              wc14::cpu_reads::NowUs() - t0, failed.load());
+  return written;
+}
+}  // namespace renut::gpu
+namespace {
+
 extern "C" void wc14_before_gpu_read(uint32_t kind, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
   u32 va = a, bytes = 0;
   switch (kind) {
@@ -457,6 +519,23 @@ extern "C" void wc14_before_gpu_read(uint32_t kind, uint32_t a, uint32_t b, uint
   const u32 pa = PhysicalOfGuest(va);
   if (pa == UINT32_MAX)
     return;
+  // wc14-nx (2026-12-13, the empty stands): the crowd sampler and XGUntileSurface read a resolved surface by address;
+  // the k_8_8_8_8 resolve over it (noted by D3DDevice_Resolve_hook) is written back first, as at a texture lock.
+  if (kind != 0) {
+    static const bool sampler_writeback = REXCVAR_GET(wc14_crowd_sampler_writeback);
+    if (sampler_writeback)
+      if (const u32 texture = wc14::cpu_reads::FindByRange(pa)) {
+        WriteBackForCpuRead(texture, kind, kind == 2 ? "crowd sampler" : "XGUntileSurface");
+        if (kind == 2) {  // what the sampler reads: the first 32 reads, then every 4096th
+          static std::atomic<uint32_t> seen{0};
+          const uint32_t k = seen.fetch_add(1, std::memory_order_relaxed);
+          if (k < 32 || (k & 4095) == 0)
+            if (const auto *px = GuestPtr<const be_u32>(va))
+              RGPU_INFO("[wc14] crowd sampler read {} at {:08X} (texture {:08X}): {:08X}", k + 1, va, texture,
+                        u32(px[0]));
+        }
+      }
+  }
   const bool hit = detail::CpuReadPending(pa, bytes);
   detail::NoteCpuReadCall(kind, va, pa, bytes, hit);  // wc14-nx (2026-12-13): diagnostics
   if (!hit || !Active())
