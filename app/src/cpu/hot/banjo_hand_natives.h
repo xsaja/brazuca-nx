@@ -3205,8 +3205,34 @@ template <uint32_t K>
   for (uint32_t k = 0; k < K; ++k) StoreV(out + 16 * k, acc[k]);
 }
 
+// wc14-nx (2026-12-17, console prueba 32): the game's audio processing thread is one thread started through its generic
+// thread wrapper (named "XT@82437450#..." as every worker, its id differing from run to run), so switch_thread_priorities
+// cannot name it. This filter runs on it alone (prueba 28's stack samples: thread 5691 only), so its first call on a
+// thread gives that thread the table's "Audio DSP" entry (with the main thread above the workers, prueba 32, the audio
+// thread lost its share: late blocks from ~170 to ~430 every 10 s). Before the key's test: it applies with the native
+// off too. One thread-local test a call.
+#if defined(__SWITCH__)
+extern "C" int RexSwitchApplyNamedPriority(unsigned handle, const char* name);  // sdk threading_switch.cpp
+extern "C" uint32_t threadGetCurHandle(void);                                   // libnx
+[[gnu::noinline, gnu::cold]] inline void PlaceAudioThread() {
+  const int r = RexSwitchApplyNamedPriority(threadGetCurHandle(), "Audio DSP");
+  REXLOG_INFO("[hot] the game's audio processing thread (first call of sub_83905E08): \"Audio DSP\" in "
+              "switch_thread_priorities / switch_thread_cores {}", r < 0 ? "not listed, left as it is" : "applied");
+}
+#endif
+[[gnu::always_inline]] inline void NoteAudioThread() {
+#if defined(__SWITCH__)
+  static thread_local bool placed = false;
+  if (!placed) [[unlikely]] {
+    placed = true;
+    PlaceAudioThread();
+  }
+#endif
+}
+
 template <class S>
 [[gnu::always_inline]] inline bool Run(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  NoteAudioThread();
   if (!On(kAudioFir)) [[unlikely]] return false;
   using ::banjo::hot::PhysOff;
   const uint32_t sp = ctx.r1.u32, frame = sp - kFrame, out = ctx.r4.u32, src = ctx.r5.u32, coef = ctx.r6.u32;

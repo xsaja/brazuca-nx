@@ -90,6 +90,22 @@ int BlurFrameCapNow() {
   return setting < 0 ? g_game_interval_fps.load(std::memory_order_relaxed) : setting;
 }
 
+// wc14-nx (2026-12-17, console pruebas 31 and 32): the numeric cap releases each frame no sooner than the previous release
+// plus a frame, so a frame that ends early after a slow one waits: in the match the game thread slept 200-300 ms a second
+// in the limiter while the game made 51-56 frames a second (its frames 7 to 35 ms), time the game could have used to
+// catch up. With this many frames of debt allowed, the releases follow a schedule of one frame every 1 / cap seconds: a
+// frame behind it goes at once (a fast frame makes up for a slow one, so the game keeps the cap's rate on average), one
+// ahead of it waits as before (on the display's refresh grid). Further behind than that (a load, a scene change) the
+// schedule starts again from the present: no burst. 0: as before.
+REXCVAR_DEFINE_INT32(frame_cap_catch_up, 0, "Katamari/Performance",
+                     "With a numeric frame_cap: how many frames behind its schedule the game may catch up (a frame "
+                     "that ends early after a slow one goes at once instead of waiting a whole frame after the slow "
+                     "one's release; the cap's rate kept on average). 0: as before (each frame a whole frame after the "
+                     "previous release)")
+    .range(0, 8)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+std::atomic<uint64_t> g_frame_cap_caught_up{0};  // frames released at once to catch up (the 10 s report)
+
 // Port 742 (blacklight_reswitch; renut_lsfg_low_latency, taken with the base sync of 2026-12-13): the rate LSFG holds
 // the game to (30, 25 or 20; 0: none), from lsfg_present.cpp at each frame it shows.
 std::atomic<int> g_renut_lsfg_hold_fps{0};
@@ -134,6 +150,29 @@ void renutFrameLimit() {
         std::this_thread::yield();
     }
   };
+  // wc14-nx (2026-12-17): frame_cap_catch_up. 'due' is this frame's time on the schedule (the previous one's plus a frame).
+  static const int catch_up = REXCVAR_GET(frame_cap_catch_up);
+  static uint64_t due = 0;
+  if (catch_up > 0 && !hold) {
+    const uint64_t now_ns = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
+    const uint64_t frame_ns = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(frame).count());
+    due = due ? due + frame_ns : now_ns;
+    static uint32_t frames = 0;
+    if (++frames % 600 == 0)
+      REXLOG_INFO("[renut] frame_cap_catch_up {}: {} frames released at once to catch up so far", catch_up,
+                  g_frame_cap_caught_up.load(std::memory_order_relaxed));
+    if (now_ns >= due) {
+      if (now_ns - due > uint64_t(catch_up) * frame_ns)
+        due = now_ns;  // too far behind: the schedule starts again from the present
+      else
+        g_frame_cap_caught_up.fetch_add(1, std::memory_order_relaxed);
+      previous_release = 0;  // off the grid: the next frame ahead of the schedule finds it again
+      next = now;
+      banjo::profiler::RecordLimiterWait(std::chrono::duration<double, std::milli>(clock::now() - wait_start).count());
+      return;
+    }
+    previous_release = due - frame_ns;  // ahead of the schedule: released at the grid's point at or before 'due'
+  }
   bool anchored = false;
   uint64_t release = banjo::display_sync::NextRelease(
       uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()), previous_release,
@@ -145,6 +184,13 @@ void renutFrameLimit() {
     next = clock::time_point(std::chrono::duration_cast<clock::duration>(std::chrono::nanoseconds(release)));
     wait_until(next);
     banjo::display_sync::NoteRelease(release, anchored);
+    if (catch_up > 0 && !hold && release < due)
+      due = release;  // wc14-nx: the schedule follows the grid's release (never later than 'due')
+  } else if (catch_up > 0 && !hold) {
+    // wc14-nx: no grid (the display's refresh not known yet): the schedule's own time.
+    next = clock::time_point(std::chrono::duration_cast<clock::duration>(std::chrono::nanoseconds(due)));
+    wait_until(next);
+    previous_release = 0;
   } else {
     previous_release = 0;
     next += frame;
