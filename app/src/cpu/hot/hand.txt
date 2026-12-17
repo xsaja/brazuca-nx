@@ -12,3 +12,4 @@
 824564A8 id=821FBC70 exact=r1,r3 # Direct3D state flush, dirty register words (N&B 821FBC70)
 8245B468 id=8216E370            # SetVertexShaderConstantF's writer (Bangai-O HD 8216E370, frameless); 0.9 % in the match
 82D44358 id=82759C98            # 4x4 matrix copy (Beautiful Katamari 82759C98)
+83905E08 exact=r1          # wc14-nx: the 65-tap resampling filter (audio thread); console prueba 28: 1.3 % of the busy samples, one chain of 68 multiply-adds per group

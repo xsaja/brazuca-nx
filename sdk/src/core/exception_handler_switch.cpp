@@ -636,6 +636,11 @@ extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump*
   Append(b, "thread %" PRIu64 ", image 0x%016" PRIx64 " (code up to 0x%016" PRIx64 ")\n", tid,
          base, text_hi);
   Append(b, "pc 0x%016" PRIx64 " = image+0x%" PRIx64 "\n", pc, pc - base);
+  // wc14-nx (2026-12-17, console prueba 31): a crash left rex_crash.log created and empty, the report lost. The
+  // reason, the thread and the pc go to the file at once, before the registers, the stack walks and the guest
+  // backtrace (any of which can fault or hang in a broken thread); the rest is appended after them.
+  WriteCrashFile(b.data, b.len);
+  const size_t written_early = b.len;
 
   if (ctx) {
     const uint32_t esr = ctx->esr;
@@ -693,7 +698,7 @@ extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump*
     }
   }
   Append(b, "\n");
-  WriteCrashFile(b.data, b.len);
+  WriteCrashFile(b.data + written_early, b.len - written_early);  // wc14-nx: the header went at the start
   // blur-nx (2026-11-18): with every log off, stderr is kept in memory (switch_crash_hooks.c): its last lines go into
   // the crash report, the one file a release writes.
   size_t recent_len = 0;

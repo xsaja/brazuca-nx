@@ -24,6 +24,11 @@
 #include <rex/system/function_dispatcher.h>
 #include <rex/system/thread_state.h>
 
+#include <atomic>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
 namespace rex::runtime {
 
 namespace {
@@ -46,7 +51,50 @@ REXCVAR_DEFINE_BOOL(s4ep2_bad_call_registers, true, "Kernel",
                     "r30, r31 as the context holds them before the stop (S4ep2-XBLA-nx). false: the stop alone, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// wc14-nx (2026-12-17, console prueba 30): the game's main thread called a virtual function of a null object (target 0,
+// lr 838D2B40: sub_838D2AF0 walks a hash map of objects and calls each one's slot 5 without testing it, where its caller
+// sub_8369CA40 tests the same kind of entry for null). A null entry there is a race the Xbox 360 never showed. The
+// listed return addresses (hex, comma-separated) turn a call to a null page target (below 0x10000) into a skipped call:
+// counted, the first ones and then one in 1000 logged with the registers, the caller goes on as if the object had
+// nothing to do. Any other bad call still stops the game. Empty: every bad call stops, as before.
+REXCVAR_DEFINE_STRING(bad_call_skip_sites, "", "Kernel",
+                      "Return addresses (hex, comma-separated) whose calls to a null target (below 0x10000) are skipped "
+                      "and counted instead of stopping the game (wc14-nx: 838D2B40). Empty: every bad call stops")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace {
+bool BadCallSkipSite(uint32_t lr) {
+  static const std::vector<uint32_t> sites = [] {
+    std::vector<uint32_t> out;
+    const std::string spec = REXCVAR_GET(bad_call_skip_sites);
+    size_t at = 0;
+    while (at < spec.size()) {
+      size_t end = spec.find(',', at);
+      if (end == std::string::npos) end = spec.size();
+      const std::string item = spec.substr(at, end - at);
+      char* tail = nullptr;
+      const unsigned long v = std::strtoul(item.c_str(), &tail, 16);
+      if (tail != item.c_str() && v) out.push_back(uint32_t(v));
+      at = end + 1;
+    }
+    return out;
+  }();
+  for (uint32_t s : sites)
+    if (s == lr) return true;
+  return false;
+}
+}  // namespace
+
 static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
+  if (ctx.last_indirect_target < 0x10000u && BadCallSkipSite(uint32_t(ctx.lr))) {
+    static std::atomic<uint64_t> skipped{0};
+    const uint64_t n = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 8 || n % 1000 == 0)
+      REXLOG_WARN("[bad call] skipped #{}: target {:08X} lr {:08X} r3 {:08X} r29 {:08X} r30 {:08X} r31 {:08X} "
+                  "(bad_call_skip_sites)",
+                  n, ctx.last_indirect_target, uint32_t(ctx.lr), ctx.r3.u32, ctx.r29.u32, ctx.r30.u32, ctx.r31.u32);
+    return;
+  }
   static const bool registers = REXCVAR_GET(s4ep2_bad_call_registers);
   if (registers && base) {
     REXLOG_ERROR("[bad call] target {:08X} lr {:08X} ctr {:08X} r1 {:08X} r3 {:08X} r4 {:08X} r5 {:08X} r9 {:08X} "

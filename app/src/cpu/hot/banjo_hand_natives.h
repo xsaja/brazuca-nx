@@ -98,7 +98,8 @@ enum : uint32_t {
   kXformChain = 21,  // katamari-nx (2026-11-01, rc10): sub_82277E70
   kBoxTest = 22,     // sub_82265C08
   kXlateMul = 23,    // sub_8223A970
-  kNatives = 24
+  kAudioFir = 24,    // wc14-nx (2026-12-17): sub_83905E08, the 65-tap resampling filter
+  kNatives = 25
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -3158,5 +3159,120 @@ template <class S>
   return constants::Upload(ctx, base, s, 120, 0);  // (the base's Upload writes no stack slot)
 }
 }  // namespace n_8216E370
+
+// wc14-nx (2026-12-17, build C; console prueba 28: 1.31 % of the busy samples, all on the game's audio thread): the
+// game's 65-tap symmetric resampling filter, sub_83905E08 (r4 = the output, r5 = the input, 64 floats of history before
+// it, r6 = 33 coefficients c[0..32], r7 = the output count, rounded down to a multiple of 4).
+//   Its frame (1184 bytes) gets a table of 68 rows of four floats at +80: row r, element j = h[r - j] (h[n] = c[n] for
+//   n <= 32, c[64 - n] after, 0 outside 0..64; the first and last three rows zeroed first) and at +16..+79 four vperm
+//   controls (the splats of elements 2, 0, 3 and 1). Then for each group of four outputs (input from r5 - 256 + 16 g):
+//     acc = 0; for n in 0..67: acc = vmaddfp(splat(x[n]), row n, acc)      (17 steps of four, one chain)
+//   and the group is stored at r4 + 16 g.
+// The console profile falls on that chain: 68 multiply-adds in a row, each waiting for the last. Here the table is built
+// once in host registers and up to 8 groups run side by side (independent chains: the same operations, in the same order
+// for every lane, so bit-identical), reading the input once for all of them. An output that overlaps the input goes one
+// group at a time, as the original (a group reads what the one before wrote). The frame is written as the original
+// leaves it (the table, the controls, the back chain, the dead saves of r30 / r31: 0), so the guard compares everything.
+// Flush mode: on, as the original sets it (only when a group runs). Declined: a misaligned input or output, a frame, input
+// or coefficient range that is not one stretch, an input or coefficients inside the frame, an output over the frame.
+// Scratch not reproduced (hand.txt): r3-r12, v0-v13, ctr. r1 ends as it came.
+namespace audio_fir {
+
+constexpr uint32_t kFrame = 1184, kRows = 68, kTableAt = 80;
+
+[[gnu::always_inline]] inline simde__m128 LoadV(const uint8_t* p) {
+  return simde_mm_castsi128_ps(REX_BSWAP128(simde_mm_load_si128((const simde__m128i*)p)));
+}
+[[gnu::always_inline]] inline void StoreV(uint8_t* p, simde__m128 v) {
+  simde_mm_store_si128((simde__m128i*)p, REX_BSWAP128(simde_mm_castps_si128(v)));
+}
+// One step of the original's inner loop: elements 0..3 of x (host lanes 3..0, the byte-reversed load) times rows 4t..4t+3.
+[[gnu::always_inline]] inline simde__m128 Step(simde__m128 acc, simde__m128 x, const simde__m128* r) {
+  acc = REX_VMADDFP(simde_mm_shuffle_ps(x, x, SIMDE_MM_SHUFFLE(3, 3, 3, 3)), r[0], acc);
+  acc = REX_VMADDFP(simde_mm_shuffle_ps(x, x, SIMDE_MM_SHUFFLE(2, 2, 2, 2)), r[1], acc);
+  acc = REX_VMADDFP(simde_mm_shuffle_ps(x, x, SIMDE_MM_SHUFFLE(1, 1, 1, 1)), r[2], acc);
+  acc = REX_VMADDFP(simde_mm_shuffle_ps(x, x, SIMDE_MM_SHUFFLE(0, 0, 0, 0)), r[3], acc);
+  return acc;
+}
+template <uint32_t K>
+[[gnu::always_inline]] inline void Groups(const uint8_t* in, uint8_t* out, const simde__m128* rows) {
+  simde__m128 acc[K];
+  for (uint32_t k = 0; k < K; ++k) acc[k] = simde_mm_setzero_ps();
+  for (uint32_t t = 0; t < 17; ++t) {
+    const simde__m128* r = rows + 4 * t;
+    for (uint32_t k = 0; k < K; ++k) acc[k] = Step(acc[k], LoadV(in + 16 * (t + k)), r);
+  }
+  for (uint32_t k = 0; k < K; ++k) StoreV(out + 16 * k, acc[k]);
+}
+
+template <class S>
+[[gnu::always_inline]] inline bool Run(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  if (!On(kAudioFir)) [[unlikely]] return false;
+  using ::banjo::hot::PhysOff;
+  const uint32_t sp = ctx.r1.u32, frame = sp - kFrame, out = ctx.r4.u32, src = ctx.r5.u32, coef = ctx.r6.u32;
+  const uint32_t bytes = (ctx.r7.u32 << 2) & ~15u, groups = bytes >> 4, in = src - 256u;
+  if (sp < 0x10000u || sp > 0xFFFFE000u || ((out | src) & 15u) != 0 || src < 0x10000u || coef > 0xFFFFFF00u ||
+      uint64_t(src) + bytes > 0xFFFFF000ull || uint64_t(out) + bytes > 0xFFFFF000ull)
+    [[unlikely]] return false;
+  const uint32_t in_bytes = bytes + 256u;  // what the groups read: [in, src + bytes)
+  if (PhysOff(frame) != PhysOff(sp - 1) || PhysOff(coef) != PhysOff(coef + 131) ||
+      PhysOff(in) != PhysOff(in + in_bytes - 1) || (bytes && PhysOff(out) != PhysOff(out + bytes - 1)) ||
+      audio_filter::Overlap(coef, 132, frame, kFrame) || audio_filter::Overlap(in, in_bytes, frame, kFrame) ||
+      (bytes && audio_filter::Overlap(out, bytes, frame, kFrame)))
+    [[unlikely]] return false;
+  s.Hand(kAudioFir, groups);
+  // h[0..64] as the words the original copies (lfs / stfs: the bits as they are).
+  uint32_t h[65];
+  for (uint32_t n = 0; n <= 32; ++n) h[n] = audio_filter::Load32(base, coef + 4 * n);
+  for (uint32_t n = 33; n <= 64; ++n) h[n] = h[64 - n];
+  // The frame, as the original leaves it.
+#if !defined(REX_NV_SAVES_ELIDE)
+  if (!s.Note(sp - 16, 16)) [[unlikely]] return true;
+  std::memset(::banjo::hot::Raw(base, sp - 16), 0, 16);  // r30 and r31 are locals of the copy: their saves write 0
+#endif
+#if !defined(REX_BACK_CHAIN_ELIDE)
+  if (!s.Note(frame, 4)) [[unlikely]] return true;
+  audio_filter::Store32(::banjo::hot::Raw(base, frame), sp);
+#endif
+  if (!s.Note(frame + 16, kTableAt + 16 * kRows - 16)) [[unlikely]] return true;
+  ::banjo::hot::Card(base, frame + 16, kTableAt + 16 * kRows - 16);
+  uint8_t* const f = ::banjo::hot::Raw(base, frame);
+  static constexpr uint32_t kControls[4] = {0x08090A0Bu, 0x00010203u, 0x0C0D0E0Fu, 0x04050607u};
+  for (uint32_t i = 0; i < 4; ++i)
+    for (uint32_t j = 0; j < 4; ++j) audio_filter::Store32(f + 16 + 16 * i + 4 * j, kControls[i]);
+  alignas(16) simde__m128 rows[kRows];
+  for (uint32_t r = 0; r < kRows; ++r) {
+    alignas(16) uint32_t lane[4];
+    for (uint32_t j = 0; j < 4; ++j) {
+      const uint32_t w = (r >= j && r - j <= 64) ? h[r - j] : 0u;
+      audio_filter::Store32(f + kTableAt + 16 * r + 4 * j, w);
+      lane[3 - j] = w;  // element j is host lane 3 - j
+    }
+    rows[r] = simde_mm_castsi128_ps(simde_mm_load_si128((const simde__m128i*)lane));
+  }
+  if (groups) {
+    ctx.fpscr.enableFlushMode();
+    if (!s.Note(out, bytes)) [[unlikely]] return true;
+    ::banjo::hot::Card(base, out, bytes);
+    const uint8_t* const pin = ::banjo::hot::Raw(base, in);
+    uint8_t* const pout = ::banjo::hot::Raw(base, out);
+    uint32_t g = 0;
+    if (!audio_filter::Overlap(out, bytes, in, in_bytes)) {
+      for (; g + 8 <= groups; g += 8) Groups<8>(pin + 16 * g, pout + 16 * g, rows);
+      for (; g + 4 <= groups; g += 4) Groups<4>(pin + 16 * g, pout + 16 * g, rows);
+    }
+    for (; g < groups; ++g) Groups<1>(pin + 16 * g, pout + 16 * g, rows);
+  }
+  return true;
+}
+
+}  // namespace audio_fir
+
+namespace n_83905E08 {
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
+  return audio_fir::Run(ctx, base, s);
+}
+}  // namespace n_83905E08
 
 }  // namespace banjo::hand
