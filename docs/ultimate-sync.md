@@ -23,3 +23,32 @@ hand:
 
 Later base ports: `tools/ult_port_sync.py --range c6a1beaa..<base commit>` (or the same one-pass merge).
 Needs a fresh code generation and post_codegen (port 755's steps; the base: "take 755 with a code generation").
+
+## 2026-12-18: synced to `14672d47` (ports 758-948, 18 base commits)
+
+`tools/ult_port_sync.py` (the base's copy of 14672d47) over the whole range in one pass: one commit with the base's tree
+at 14672d47 and c6a1beaa as its parent, so each file is one three-way merge (ancestor c6a1beaa, theirs 14672d47, ours
+wc14-nx). Commit by commit the same range gave 66 conflicts, most of them later commits of the range rewriting the same
+lines again; in one pass: 199 files merged cleanly, 214 copied, 4 with conflicts, 0 hand ports (the range did not touch
+the per-XDK D3D hooks), resolved:
+
+- app/CMakeLists.txt: wc14-nx's NRO author and version kept.
+- tools/codegen.ps1: port 762's `--ignore-stamp` with wc14-nx's absolute manifest path.
+- tools/post_codegen.py: port 917's generator_inputs() plus wc14-nx's codegen.d inputs (the DLL modules' configs).
+- tools/switch_shaders.ps1: port 918's $PcBuild / $pcDir and the base's $env:PY choice with wc14-nx's py-launcher
+  fallback; wc14-nx's PC shader-table step kept, on $pcDir.
+
+Every commit of the range taken, none skipped. Check against the base's 14672d47 (every tracked file, docs/, dist/,
+pgo/ and Katamari's files aside): 65 files differ, all wc14-nx's own lines (its game configs and lists, its hooks and
+keys in the engine and SDK, its tools' paths); 21 are missing, all Beautiful Katamari's game layer that commit aa1c723c
+took out, and its per-game lists (prefetch_ahead.txt, silent_stores.txt, banjo_hot_opt.inc, prefetch_ab.txt) that a
+port makes itself. Lists: out/sync_differ.txt, out/sync_missing.txt.
+
+Katamari's PGR4 SDK natives (port 907, RENUT_KATAMARI_SDK_NATIVES ON) are compiled but inert here: their hand.txt lines
+are Katamari's and not in wc14-nx's list (natives_find.py on wc14-nx's image, XDK 2.0.21250: no match among the hot
+functions).
+
+Needs, as the range says: the generator rebuilt, a fresh code generation and post_codegen (ports 762-906 change the
+generator and post_codegen's batches), XenosRecomp rebuilt and the shader package made again (the translator changed),
+then the Switch build. No DKSH cache in this port. Not done yet: the run-ahead and trail rules (need miss recordings of
+this game), the late-forms PC check, fixed_ctx_check after the Switch build, the console A/B.

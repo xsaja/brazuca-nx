@@ -57,6 +57,105 @@ check('after its own load, in order', L[L.index('\tr11.u64 = REX_LOAD_D_U32(r31.
       L[L.index('\tr9.u64 = REX_LOAD_U32(r10.u32 + r11.u32);') - 1] == '\tREX_PF_ARRAY(r10.u32 + r11.u32, 0x82000008u, 8, 0, 64);' and
       L[L.index('\tr31.u64 = REX_LOAD_D_U32(r31.u32, 1500);') + 1:][:2] == ['\tREX_PF_LINES(r31.u32, 0x82000010u, 1840, -1840);',
                                                                          '\tREX_PF_LIST(r31.u32, 0x82000010u, 1500, 64);'])
+# port 779: a trail in front of its load, also of a float, and of a vector in front of its whole instruction
+VEC = '''DEFINE_REX_FUNC(sub_82000100) {
+\t// lvx128 v5,r0,r11
+\tea = (r11.u32) & ~0xF;
+\tsimde_mm_store_si128((simde__m128i*)ctx.v5.u8, REX_LOAD_VEC(ea));
+\t// lvlx v13,0,r4
+\ttemp.u32 = ctx.r4.u32;
+\tsimde_mm_store_si128((simde__m128i*)ctx.v13.u8, REX_LVLX(temp.u32));
+\t// lwz r9,4(r4)
+\tctx.r9.u64 = REX_LOAD_D_U32(ctx.r4.u32, 4);
+}
+'''
+there = set()
+V = pa.one(VEC, rules('82000100 trail\n82000104 trail\n82000108 trail\n82000108 lines 64\n'), there, False).split('\n')
+check('a trail: vectors and a plain load', there == {0x82000100, 0x82000104, 0x82000108} and
+      V[1] == '\tREX_PF_TRAIL((r11.u32) & ~0xF, 0x82000100u, 0);' and V[2].startswith('\t// lvx128') and
+      V[5] == '\tREX_PF_TRAIL(ctx.r4.u32, 0x82000104u, 0);' and V[6].startswith('\t// lvlx') and
+      V[V.index('\tctx.r9.u64 = REX_LOAD_D_U32(ctx.r4.u32, 4);') - 1:][:3:2] == ['\tREX_PF_TRAIL(ctx.r4.u32 + 4, 0x82000108u, 0);', '\tREX_PF_LINES(ctx.r9.u32, 0x82000108u, 64);'])
+check('and out again', pa.one('\n'.join(V), {}, set(), True) == VEC)
+# port 787: an object's places for the helper: the statement after the load, the table, its numbers, what is refused; and compiled with
+# rex/trail.h, the entry a statement writes is the one the follower reads
+FAN = rules('82000010 fan 0 100 1500\n82000010 trail\n8200000C trail\n82000108 fan -8 64\n')
+fan = pa.one(TEXT, FAN, set(), False)
+check('a fan after its load, a trail in front of it, whichever the rules name first', '\n\tREX_PF_TRAIL(r31.u32 + 1500, 0x82000010u, 0);\n\tr31.u64 = REX_LOAD_D_U32(r31.u32, 1500);\n\tREX_PF_FAN(r31.u32, 0x82000010u, 0, 100, 1500);\n' in fan)
+check('taken out again', pa.one(fan, {}, set(), True) == TEXT)
+B = pa.block(FAN)
+check('the table, by address, and the helper is wanted', '  REX_PF_FAN_AT(0x82000010u, 0, 100, 1500) \\\n  REX_PF_FAN_AT(0x82000108u, -8, 64)\n' in B and 'REX_PF_HAS_TRAIL 1' in B and '#define REX_PF_SITE_82000010(p) REX_PF_FAN((p), 0x82000010u, 0, 100, 1500)\n' in B)
+for name, text in (('16 lines', '82000010 fan ' + ' '.join(str(64 * i) for i in range(16))), ('15 lines that are 16 where the object starts late', '82000010 fan ' + ' '.join(str(64 * i) for i in range(15)) + ' 950'),
+                   ('a place too far away', '82000010 fan 8200'), ('an offset for the L2', '82000010 fan 64f'), ('two at one load', '82000010 fan 0\n82000010 fan 64'),
+                   ('16 fans', '\n'.join('820000%02X fan 0' % (4 * i) for i in range(16)))):
+    with tempfile.TemporaryDirectory() as tmp:
+        open(os.path.join(tmp, 'r.txt'), 'w').write(text + '\n')
+        try:
+            pa.load_rules(os.path.join(tmp, 'r.txt'))
+            check('refused: ' + name, False)
+        except SystemExit:
+            check('refused: ' + name, True)
+with tempfile.TemporaryDirectory() as tmp:
+    table = B[B.index('#define REX_PF_FANS'):]
+    open(os.path.join(tmp, 'f.cpp'), 'w').write('''#include <rex/trail.h>
+#include <array>
+#include <iterator>
+#include <cstdio>
+typedef uint32_t u32;
+''' + table[:table.index('#endif')] + '''
+static constexpr auto rows = [] {
+  constexpr int at[][61] = {
+#define REX_PF_FAN_AT(site, ...) {int(std::size({__VA_ARGS__})), __VA_ARGS__},
+      REX_PF_FANS
+#undef REX_PF_FAN_AT
+  };
+  std::array<rex::trail::Fan, 4 * std::size(at)> r{};
+  for (size_t k = 0; k < std::size(at); ++k)
+    if (!rex::trail::FanRows(&at[k][1], uint32_t(at[k][0]), &r[4 * k])) throw 1;
+  return r;
+}();
+static_assert(rows.size() == 8 && rex_pf_fan_(0x82000010u) == 0 && rex_pf_fan_(0x82000108u) == 1);
+#define ENTRY(p, site) ((u32)(p) >> 6 | (1 + 4 * rex_pf_fan_(site) + ((u32)(p) >> 4 & 3)) << 26)
+int main() {
+  int bad = 0;
+  for (u32 p = 0xA0000000u; p < 0xA0001000u; p += 4) {
+    const u32 e = ENTRY(p, 0x82000010u), f = ENTRY(p, 0x82000108u);
+    bad += e != rex::trail::FanEntry(p, 0) || f != rex::trail::FanEntry(p, 1);
+    const u32 q = p & ~15u;
+    for (const int o : {0, 100, 1500}) {
+      bool there = false;
+      for (int k = 0; k < rows[(e >> 26) - 1].count; ++k) there |= (e & rex::trail::kLine) + u32(rows[(e >> 26) - 1].line[k]) == (q + u32(o)) >> 6;
+      bad += !there;
+    }
+    for (const int o : {-8, 64}) {
+      bool there = false;
+      for (int k = 0; k < rows[(f >> 26) - 1].count; ++k) there |= (f & rex::trail::kLine) + u32(rows[(f >> 26) - 1].line[k]) == (q + u32(o)) >> 6;
+      bad += !there;
+    }
+  }
+  std::printf("%d wrong\\n", bad);
+  return bad != 0;
+}
+''')
+    env = dict(os.environ, PATH=os.path.dirname(CLANG) + ';' + os.environ['PATH'])
+    r = subprocess.run([CLANG, '-std=c++23', '-O2', '-static', '-I', os.path.join(ROOT, 'sdk', 'include'), os.path.join(tmp, 'f.cpp'), '-o', os.path.join(tmp, 'f.exe')], capture_output=True, text=True, env=env)
+    check('the table compiles with rex/trail.h', r.returncode == 0 or print(r.stderr[:2000]))
+    if not r.returncode:
+        r = subprocess.run([os.path.join(tmp, 'f.exe')], capture_output=True, text=True, env=env)
+        check('a statement\'s entry is the follower\'s, and its lines are the object\'s places', r.returncode == 0)
+F = pa.one(TEXT, rules('8200000C trail\n'), set(), False).split('\n')
+check('a trail at a float', F[F.index('\tf0.f64 = double(REX_LOAD_D_F32(r9.u32, 0));') - 1] == '\tREX_PF_TRAIL(r9.u32 + 0, 0x8200000Cu, 0);')
+# --retune: two rules of a kind at one load keep their own numbers, the same load in a copy gets both again, one that is gone goes
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, 'hot'))
+    two = pa.one(TEXT, rules('82000010 ahead 64\n82000010 ahead 128\n8200000C trail\n'), set(), False)
+    for f in ('x_pch.h', 'x_recomp.0.cpp', os.path.join('hot', 'n_82000000.h')):
+        open(os.path.join(tmp, f), 'w', newline='').write('' if f == 'x_pch.h' else two + (two if 'hot' in f else ''))
+    pa.retune(tmp, rules('82000010 ahead 192\n82000010 ahead 256\n8200000C trail\n'))
+    got = [re.findall(r'REX_PF_(\w+)\([^;]*?, (-?\d+)\);', open(os.path.join(tmp, f)).read()) for f in ('x_recomp.0.cpp', os.path.join('hot', 'n_82000000.h'))]
+    one_ = [('TRAIL', '0'), ('AHEAD', '192'), ('AHEAD', '256')]
+    check('retune: two of a kind at one load', got == [one_, one_ * 2])
+    pa.retune(tmp, rules('82000010 ahead 320\n8200000C trail\n'))
+    check('retune: one of the two gone', re.findall(r'AHEAD\([^;]*?, (-?\d+)\);', open(os.path.join(tmp, 'x_recomp.0.cpp')).read()) == ['320'])
 L2 = pa.one(TEXT.replace('r9.', 'll_r9.'), rules('82000008 lines 64\n'), set(), False)
 check('a load into a loop local', 'REX_PF_LINES(ll_r9.u32, 0x82000008u, 64);' in L2)
 check('a rule at anything but a 32-bit integer load is left out', 0x8200000C not in done and len(done) == 3)
@@ -101,6 +200,65 @@ check('a log of addresses, in front of any plain load', M[M.index('\tr11.u64 = R
       M[M.index('\tf0.f64 = double(REX_LOAD_D_F32(r9.u32, 0));') - 1] == '\tREX_PF_LOGAT(r9.u32 + 0, 0x8200000Cu, 4, 9, REX_PF_FAR + 0);' and pa.one(L, {}, set(), True) == TEXT)
 t = pa.block(rules('82000004 log 2 11 0\n82000004 lines 64\n'))
 check('it is in the pch, only where rules are on', '#if defined(RENUT_PREFETCH_AHEAD)\ninline constinit RexPfLog<11> rex_pf_log_0x82000004u;\n#endif\n' in t)
+# pgr4-nx: a word that a base is added to before it is an address
+SUMS = '''DEFINE_REX_FUNC(sub_82001000) {
+loc_82001000:
+\t// lwz r11,20(r29)
+\tr11.u64 = REX_LOAD_D_U32(r29.u32, 20);
+\t// lwz r10,0(r28)
+\tctx.r10.u64 = REX_LOAD_D_U32(r28.u32, 0);
+\t// add r3,r11,r10
+\tctx.r3.u64 = r11.u64 + ctx.r10.u64;
+\t// lwz r11,4(r3)
+\tr11.u64 = REX_LOAD_D_U32(ctx.r3.u32, 4);
+\t// lwz r9,8(r28)
+\tctx.r9.u64 = REX_LOAD_D_U32(r28.u32, 8);
+\t// rlwinm r9,r9,4,0,27
+\tctx.r9.u64 = __builtin_rotateleft64(ctx.r9.u32 | (ctx.r9.u64 << 32), 4) & 0xFFFFFFF0;
+\t// add r8,r9,r30
+\tctx.r8.u64 = ctx.r9.u64 + r30.u64;
+\t// stfs f0,12(r8)
+\tREX_STORE_D_F32(ctx.r8.u32, 12, f0.f64);
+\t// lwz r7,0(r28)
+\tctx.r7.u64 = REX_LOAD_D_U32(r28.u32, 0);
+\t// lwz r6,4(r28)
+\tctx.r6.u64 = REX_LOAD_D_U32(r28.u32, 4);
+\t// mr r6,r5
+\tctx.r6.u64 = ctx.r5.u64;
+\t// add r4,r6,r7
+\tctx.r4.u64 = ctx.r6.u64 + ctx.r7.u64;
+\t// lwz r4,0(r4)
+\tctx.r4.u64 = REX_LOAD_D_U32(ctx.r4.u32, 0);
+\t// lwz r7,0(r28)
+\tctx.r7.u64 = REX_LOAD_D_U32(r28.u32, 0);
+\t// bl 0x82002000
+\tsub_82002000(ctx, base);
+\t// add r4,r6,r7
+\tctx.r4.u64 = ctx.r6.u64 + ctx.r7.u64;
+\t// lwz r4,0(r4)
+\tctx.r4.u64 = REX_LOAD_D_U32(ctx.r4.u32, 0);
+}
+'''
+found = pa.relative(SUMS.split('\n'))
+check('sums: the word, where its address is used, the shift, the base', found == {0x82001004: (0x8200100C, 4, 0, 'r11'), 0x82001010: (0x8200101C, 12, 4, 'r30')})
+check('sums: none whose base changes on the way, none over a call', 0x82001020 not in found and 0x82001024 not in found and 0x82001034 not in found)
+KEEP = SUMS.split('\tbl')[0].split('\t// lwz r9,8(r28)')[0]
+for name, more in (('an access that moves the base', '\t// lwzu r6,4(r11)\n\tr6.u64 = 0;\n'), ('a store that moves the base', '\t// stwux r6,r11,r5\n\tr6.u64 = 0;\n'),
+                   ('the base written under its C++ name', '\tr11.u64 = ctx.r11.u64;\n')):
+    T = KEEP.replace('\t// add r3,r11,r10\n', more + '\t// add r3,r11,r10\n')
+    check('sums: none over ' + name, T != KEEP and pa.relative(KEEP.split('\n')) != {} and pa.relative(T.split('\n')) == {})
+T = KEEP.replace('\t// lwz r11,4(r3)\n', '\t// lwzu r6,4(r3)\n\tr6.u64 = 0;\n\t// lwz r11,4(r3)\n')
+check('sums: not the second access, after the sum has moved', pa.relative(T.split('\n')) == {})
+done = set()
+check('a word without a sum gets nothing and is named', pa.one(SUMS, rules('82001020 rel 8 0\n'), done, False) == SUMS and not done)
+done = set()
+L = pa.one(SUMS, rules('82001004 rel 8 16f 64\n82001010 rel -4 0\n82001020 rel 8 0\n'), done, False)
+M = L.split('\n')
+check('a sum: in front of the load, with its base', M[M.index('\tctx.r10.u64 = REX_LOAD_D_U32(r28.u32, 0);') - 1] == '\tREX_PF_REL(r28.u32 + 0, r11.u32, 0, 0x82001004u, 8, REX_PF_FAR + 16, 64);' and
+      M[M.index('\tctx.r9.u64 = REX_LOAD_D_U32(r28.u32, 8);') - 1] == '\tREX_PF_REL(r28.u32 + 8, r30.u32, 4, 0x82001010u, -4, 0);' and
+      done == {0x82001004, 0x82001010} and L.count('REX_PF_REL(') == 2 and pa.one(L, {}, set(), True) == SUMS)
+M = pa.TUNE.match('\tREX_PF_REL(r28.u32 + 0, r11.u32, 0, 0x82001004u, 8, REX_PF_FAR + 16, 64);')
+check('a sum can be retuned', M and M.group(2) == 'REL' and M.group(3) == '82001004')
 for wrong in ('82000004 log 17 10 0', '82000004 log 0 10 0', '82000004 log 2 17 0', '82000004 log 2 5 0', '82000004 log 2 10', '82000004 log 2f 10 0', '82000004 log 2 10 0\n82000004 log 1 10 0', '82000004 log 2 10 0\n82000004 logat 1 10 0', '82000004 path2 4 12 20', '82000004 array 8f 64', '82000004 lines 64g', '82000004 via 4 36', '82000004 line 64', '82000004 lines', 'zz lines 4', '82000004 jump 2 12 0', '82000004 list 1500', '82000004 lines 70000'):
     try:
         rules(wrong)
@@ -199,6 +357,12 @@ static int Main() {
   REX_PF_ARRAY(P + 0xFFC, 1u, 8, 0);         // the entry lies on the next page, which is not there
   REX_PF_ARRAY(P, 1u, (u32)-4, 0);
   expect("array: nothing read off the page", g_at.empty());
+  Put(base, P + 8, 0x120u);                  // pgr4-nx: a word that is none before its base is added
+  REX_PF_REL(P, 0x40002000u, 0, 1u, 8, 0, 64);
+  REX_PF_REL(P, 0x40002000u, 4, 1u, 8, 4);
+  REX_PF_REL(P + 0xFFC, 0x40002000u, 0, 1u, 8, 0);
+  expect("rel: base and word, shifted; nothing read off the page", g_at == std::vector<uint64_t>({0x40002120ull, 0x40002160ull, 0x40003204ull}));
+  g_at.clear();
   Put(base, P + 8, P + 0x100);
   Put(base, P + 0x124, 0x40003000u);
   REX_PF_VIA(P, 1u, 8, 0x24, 0, 64);

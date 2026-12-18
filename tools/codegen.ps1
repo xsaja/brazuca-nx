@@ -16,7 +16,9 @@ $env:REXGLUE_DUMP_IMAGE = Join-Path $root "out\renut_image.bin"
 $manifest = (Join-Path $root "app\renut_manifest.toml") -replace '\\', '/'
 Push-Location (Join-Path $root "app")
 try {
-    & $Rexglue codegen $manifest *> $Log
+    # --ignore-stamp (port 762): without it the generator finds its configuration unchanged and leaves the old files, which
+    # tools/post_codegen.py has been over, where they are.
+    & $Rexglue codegen --ignore-stamp $manifest *> $Log
     $code = $LASTEXITCODE
 } finally {
     Pop-Location

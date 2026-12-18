@@ -14,12 +14,16 @@
 # /switch/katamari_nx/deko3d_glsl.bin), step 3 left out (the NRO's own shader cache stays the default set's).
 # pgr3-nx (2026-12-01): -Original writes the shaders as translated without tools/pgr3_no_fallthrough.py into
 # out/deko3d_shaders_original and packages nothing (the blown-up GLSL, for testing uam on it: docs/pgr3-notes.md).
-param([switch]$NoCentroid, [switch]$Original)
+# Port 918 (evil_within-nx dbd9f88a): -PcBuild <folder> = the PC build folder whose translator and shader cache tool are used (default
+# app\out\pc, as before); a build made elsewhere (another drive, a build server's copy) is given here. $py: $env:PY, else
+# C:\Python314 when it is there, else python from the path.
+param([switch]$NoCentroid, [switch]$Original, [string]$PcBuild = "")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$py = "C:\Python314\python.exe"
-if (-not (Test-Path $py)) { $py = (& py -3.14 -c "import sys; print(sys.executable)") }  # wc14-nx: the py launcher's Python
-$exe = Join-Path $root "app\out\pc\xenos_recomp\build\XenosRecomp\XenosRecomp.exe"
+# mua-nx (2026-12-04): PY in the environment picks the Python (this PC has no 3.14; 3.11 has xxhash and zstandard).
+$py = if ($env:PY) { $env:PY } elseif (Test-Path "C:\Python314\python.exe") { "C:\Python314\python.exe" } else { (& py -3.14 -c "import sys; print(sys.executable)") }  # wc14-nx: the py launcher's Python
+$pcDir = if ($PcBuild) { $PcBuild } else { Join-Path $root "app\out\pc" }  # port 918
+$exe = Join-Path $pcDir "xenos_recomp\build\XenosRecomp\XenosRecomp.exe"
 $common = Join-Path $root "app\thirdparty\reblue-XenosRecomp\XenosRecomp\shader_common.h"
 $dump = Join-Path $root "out\renut_shader_dump"
 $work = Join-Path $root $(if ($Original) { "out\deko3d_shaders_original" } elseif ($NoCentroid) { "out\deko3d_shaders_nocentroid" } else { "out\deko3d_shaders" })
@@ -71,16 +75,16 @@ try {
         # wc14-nx (2026-12-07): the PC tree's table first, from this same dump. Its ninja step watches XenosRecomp and its
         # scripts, not the dump folder, so it is removed to be made again; without this the Switch table was the PC
         # build's old one (empty here) and every draw was dropped ("no host shader": the second Switch run, all black).
-        $pcTable = Join-Path $root "app\out\pc\renut_gpu\shader_cache.cpp"
+        $pcTable = Join-Path $pcDir "renut_gpu\shader_cache.cpp"
         if (Test-Path $pcTable) { Remove-Item -Force $pcTable }
         $vsRoot = @("C:\Program Files\Microsoft Visual Studio\18\Community",
                     "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools") | Where-Object { Test-Path $_ } |
                   Select-Object -First 1
         $env:PATH = "$vsRoot\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" +
                     "$vsRoot\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;$env:PATH"
-        & ninja -C (Join-Path $root "app\out\pc") renut_gpu/shader_cache.cpp
+        & ninja -C $pcDir renut_gpu/shader_cache.cpp
         if ($LASTEXITCODE -ne 0) { throw "the PC tree's shader table (ninja renut_gpu/shader_cache.cpp) failed" }
-        & $py tools\renut_switch_shader_cache.py --pc app\out\pc
+        & $py tools\renut_switch_shader_cache.py --pc $pcDir
         if ($LASTEXITCODE -ne 0) { throw "renut_switch_shader_cache.py failed" }
         # wc14-nx: the table must hold every shader of the dump (one entry line each), or the NRO draws nothing.
         $want = (Get-ChildItem $dump -Filter *.bin).Count
