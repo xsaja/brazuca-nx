@@ -1244,6 +1244,18 @@ foreach(_banjo_target renut_recomp ${_renut_module_targets})  # game-code idea 2
         target_compile_definitions(${_banjo_target} PRIVATE REX_GUEST_TU=1)
     endif()
 endforeach()
+# wc14-nx (2026-12-18, the sync to 14672d47): the DLL modules' generated code (generated_powdll, generated_footballcompeng)
+# is not rewritten by tools/fixed_ctx.py, so it does not declare x27 taken, and GCC used x27 for its own values in 65 of
+# FootballCompEng's functions (tools/fixed_ctx_check.py). Those functions call the game's code through pointers and
+# plain calls (REX_GUEST_TU), which reads the guest registers from x27: a wrong PPCContext. -ffixed-x27 keeps the
+# register out of their allocation; their own ctx argument is the same thread's registers.
+if(REXGLUE_PLATFORM_SWITCH AND RENUT_FIXED_CTX)
+    foreach(_banjo_target ${_renut_module_targets})
+        if(TARGET ${_banjo_target})
+            target_compile_options(${_banjo_target} PRIVATE -ffixed-x27)
+        endif()
+    endforeach()
+endif()
 foreach(_banjo_target renut_recomp renut ${_renut_module_targets})
     if(TARGET ${_banjo_target} AND _banjo_round_definitions)
         target_compile_definitions(${_banjo_target} PRIVATE ${_banjo_round_definitions})
