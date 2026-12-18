@@ -1,2 +1,3 @@
 # wc14-nx: the localized native copies (tools/localize_native.py --list). A line is "<address> [options] <what>".
 # Empty (2026-12-05): katamari-nx's were taken out; this game's come from its own PC and console profiles.
+83905E08 the 65-tap resampling filter of the audio thread (hand-written native, wc14_hand_audio_fir; console prueba 28: 1.3 % of the busy samples; its first call also places the audio thread, "Audio DSP")
