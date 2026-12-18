@@ -52,3 +52,8 @@ Needs, as the range says: the generator rebuilt, a fresh code generation and pos
 generator and post_codegen's batches), XenosRecomp rebuilt and the shader package made again (the translator changed),
 then the Switch build. No DKSH cache in this port. Not done yet: the run-ahead and trail rules (need miss recordings of
 this game), the late-forms PC check, fixed_ctx_check after the Switch build, the console A/B.
+
+Done 2026-12-18: generator, code generation, post_codegen, XenosRecomp and the shader package (455 of 455), then the
+Switch build (PGO use with the profile from before the sync). tools/fixed_ctx_check.py then found 65 functions of the
+FootballCompEng DLL module writing x27 (its generated code is not rewritten by tools/fixed_ctx.py): the modules are now
+compiled with -ffixed-x27 (app/CMakeLists.txt), and the check says 0 and 0.
