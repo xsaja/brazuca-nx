@@ -1,3 +1,13 @@
 # wc14-nx: the localized native copies (tools/localize_native.py --list). A line is "<address> [options] <what>".
 # Empty (2026-12-05): katamari-nx's were taken out; this game's come from its own PC and console profiles.
 83905E08 the 65-tap resampling filter of the audio thread (hand-written native, wc14_hand_audio_fir; console prueba 28: 1.3 % of the busy samples; its first call also places the audio thread, "Audio DSP")
+# The movie decoder (EA's VP6 player). Console prueba 37 (2026-12-18, the EA intro): one thread decodes the video, up to
+# ~100 % of a core in the intro's busy part, and the audio of the movie waits for it (the "it's in the game" stall).
+# 8377C4F0 is 63 % of that thread's busy samples (one 8x8 block: coefficient tokens, dequantisation, the float VMX IDCT,
+# the reconstruction); it keeps v0-v13 in ctx (about 1,900 uses) between 312 guest stores, which the copy keeps local.
+8377C4F0 the VP6 block decoder (tokens, dequant, VMX IDCT, reconstruction; closure: its 7 helpers)
+8377F440 the VP6 macroblock loop that calls the block decoder (its caller in the video thread; 2 % of it)
+# The audio thread's top two during the intro (prueba 37), absent from the match profiles: most likely the movie's own
+# audio decode (EA's 6-channel track), not yet read.
+83902350 the audio thread's top function in the intro (closure: 839018A0)
+83900D08 the audio thread's second function in the intro
