@@ -555,6 +555,7 @@ set(RENUT_SOURCES
     src/build_stamp.cpp  # port 193: the build stamp, the first line of every log (cmake/build_stamp.cmake)
     src/wc14_keys.cpp
     src/wc14_cache_drive.cpp  # wc14-nx (2026-12-06): the cache: drive
+    src/wc14_frame_limiter.cpp  # wc14-nx (2026-12-19): the game's frame limiter as a host wait
     src/renut_branch_thunks.cpp  # port 688: the `b target` thunks tools/branch_thunks.py lists (nothing without its .inc)
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
     src/gamer_picture.cpp  # pokersmash-nx (2026-11-25): the gamer picture from a Switch user's icon (keys off here)
