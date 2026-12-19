@@ -315,9 +315,17 @@ To do (the user, 2026-12-19):
    every hand-placed address found again (the frame limiter sub_82366AB0, the D3D hook map, wc14_entry_hooks.py's three
    functions, the crowd sampler, overrides.toml, the hot lists), and a new PGO profile. First step: diff the patched
    image's functions against ours to see how much moves.
-2. The other three discs: make the port accept them. Their versions differ (12, 15, 17), so their executables may
-   differ too, not only their language archives: compare each disc's `default.xex` (and its TU1 result) with ours
-   before deciding between one build that recognises them and a build per disc.
+2. The other three discs: make the port accept them.
+
+Checked 2026-12-19 with two of them (`isos para revisar/`, not committed): the USA disc (En, Fr, Es; media `290A9ADA`,
+version 17) and the Brazilian one (En, Pt; media `553FCC9A`, version 12). Ours is En, De, It (media `5D31A745`). Their
+`default.xex` and both DLLs differ only in their headers and encryption: decrypted (AES, retail key) and rebuilt
+(basic compression), the three images are byte for byte the same (default.xex 0x1E40000 bytes at 0x82000000,
+sha1 71d3dd3e...; powdll ceb9f8be...; FootballCompEng 504b51ac...). The same code: the NRO, its hooks and its PGO
+profile serve all three. What differs is data only: the language archives (`fre_fr`, `spa_mx` / `por_br` against
+`ger_de`, `ita_it`), `data/loc/locale.big`, `data7.big`/`.bh`, `datax.big`, a few hundred bytes of `data1.big`, and four
+French adidas movies. Nothing in app/ keys on our disc's files or media ID. To test on the console: each disc's files
+as the game folder. Media `12BDAEFA` (version 15) not seen yet.
 
 ## Next
 
