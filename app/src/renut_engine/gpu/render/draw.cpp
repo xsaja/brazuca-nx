@@ -26166,9 +26166,13 @@ bool QueueLevelReadbackLocked(VideoState &s, HostSurface *surface, HostTexture *
     return false;
   plume::RenderBuffer *&buffer = g_level_readback_buffer[s.frame];
   if (!buffer)
+    // wc14-nx (2026-12-19, console prueba 48): CPU-cached (map drops the lines it is given first), as the memexport and
+    // large readbacks. Uncached, CompleteLevelReadbacksLocked read each texel with one load from memory: 41 % of the
+    // render thread's busy samples in the stands' wide shots (16 of these a frame, the cap), ~6 ms a frame.
     buffer = s.device
                  ->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(uint64_t(kLevelReadbackStride) *
-                                                                        kLevelReadbackCount))
+                                                                            kLevelReadbackCount,
+                                                                        plume::RenderBufferFlag::HOST_CACHED))
                  .release();
   if (!buffer)
     return false;
@@ -26197,9 +26201,14 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
   if (list.empty())
     return;
   plume::RenderBuffer *buffer = g_level_readback_buffer[slot];
-  const plume::RenderRange range(0, uint64_t(kLevelReadbackStride) * kLevelReadbackCount);
+  // wc14-nx (2026-12-19): the buffer is CPU-cached: each readback's rows only are dropped from the caches (map), not the
+  // whole 2 MB (the rows the loop below reads: host_height rows of kLevelReadbackSide texels from its offset).
+  const plume::RenderRange range(0, 0);
   if (const auto *data = buffer ? static_cast<const u8 *>(buffer->map(0, &range)) : nullptr) {
     for (const LevelReadback &r : list) {
+      const plume::RenderRange rows(r.offset, r.offset + uint64_t(r.host_height) * kLevelReadbackSide *
+                                                             LevelReadbackTexelBytes(r.format));
+      buffer->map(0, &rows);
       u8 *guest = GuestPhysicalPtr<u8>(r.guest_pa);
       if (!guest)
         continue;
