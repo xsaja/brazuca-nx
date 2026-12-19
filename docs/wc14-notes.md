@@ -297,6 +297,28 @@ differently from one visit to the next. All the large text samples one font atla
 - One crash in a run toward side select (xy1, once in ~20 runs): a virtual call with a null slot (lr 836CE5AC,
   sub_836CE548 releasing an object through the allocator at 0x831568F4): an object already destroyed.
 
+## Title Update 1 and the other discs (2026-12-19, to do)
+
+The port is built on the disc's own `default.xex` (media `5D31A745`, version 0.0.0.13), with no update applied: no
+`.xexp` in the game files. The user's `2014FIFAWorldCupBrazil454109D4_TU1.zip` (repo root, not committed) holds TU1
+for four disc editions, each a delta patch (XEX2 header keys 0x3FF and 0x5FF) from its disc's version:
+
+| Media ID | Disc version -> TU1 | File in the zip |
+|---|---|---|
+| `553FCC9A` | 0.0.0.12 -> 0.0.1.12 | `TU_12K22EK_000001G000000.000000000008C` |
+| `5D31A745` | 0.0.0.13 -> 0.0.1.13 | `TU_12K22EK_000001K000000.000000000008D` (ours) |
+| `12BDAEFA` | 0.0.0.15 -> 0.0.1.15 | `TU_12K22EK_000001S000000.000000000008F` |
+| `290A9ADA` | 0.0.0.17 -> 0.0.1.17 | `TU_12K22EK_0000024000000.000000000008H` |
+
+To do (the user, 2026-12-19):
+1. Include TU1: apply the 5D31A745 patch to the XEX and port the patched executable. It moves code, so: a new codegen,
+   every hand-placed address found again (the frame limiter sub_82366AB0, the D3D hook map, wc14_entry_hooks.py's three
+   functions, the crowd sampler, overrides.toml, the hot lists), and a new PGO profile. First step: diff the patched
+   image's functions against ours to see how much moves.
+2. The other three discs: make the port accept them. Their versions differ (12, 15, 17), so their executables may
+   differ too, not only their language archives: compare each disc's `default.xex` (and its TU1 result) with ours
+   before deciding between one build that recognises them and a build per disc.
+
 ## Next
 
 1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs
