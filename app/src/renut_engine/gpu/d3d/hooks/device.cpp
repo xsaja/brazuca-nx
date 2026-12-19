@@ -69,6 +69,7 @@
 extern "C" uint32_t RexSetGuestThreadCoreLayout(int main_core, uint32_t others_mask, int others_preferred);
 void renutFrameLimit();  // katamari_keys.cpp: the player's frame_cap
 void renutSetPresentationInterval(uint32_t interval);  // katamari_keys.cpp (pgr3-nx): frame_cap "Game"
+void renutNoteFrameInterval(uint32_t interval);  // wc14_keys.cpp (wc14-nx, 2026-12-19): frame_cap "Auto"
 extern std::atomic<uint64_t> g_banjo_game_frames;  // katamari_keys.cpp: game frames swapped (D3DDevice_Swap_hook)
 
 // Port 169 (from fnxf_xiii): see D3DDevice_Swap_hook. Accuracy, so off by default.
@@ -1062,6 +1063,10 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
     }
 #endif
   }
+  // wc14-nx (2026-12-19): the presentation interval the game's device holds this frame (D3DRS_PRESENTINTERVAL, the word
+  // InitializeApiState keeps), for frame_cap "Auto": the 360 paces each swap by it (2 in the game's cutscenes).
+  if (native::Device d = native::DeviceAt(device_va))
+    renutNoteFrameInterval(d.W(0x36B0));
   renut::frame_stats::OnGameFrame();
   native::HeaderSeqFrame();  // pgr4-nx (2026-12-10, A/B 598): the setters' header sequence, a frame on
   // blur-nx (2026-11-17): the game frames the captures' video waits on (banjo_video_s) and the D3D census reads, counted

@@ -7,6 +7,7 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>  // pgr3-nx (2026-12-01): renutSetPresentationInterval's line
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -62,11 +63,13 @@ void renutSetPresentationInterval(uint32_t interval) {
                 fps ? std::to_string(fps) + " frames a second" : std::string("as \"Off\" (the display's refresh)"));
 }
 namespace {
-// frame_cap's value as frames a second; -1 for "Game" (the game's interval, read at each frame).
+// frame_cap's value as frames a second; -1 for "Game" (the game's interval, read at each frame), -3 for "Auto".
 int FrameCapSetting() {
   const std::string &v = REXCVAR_GET(frame_cap);
   if (v == "Game" || v == "game")
     return -1;
+  if (v == "Auto" || v == "auto")
+    return -3;
   return v.empty() || v == "Off" ? 0 : std::atoi(v.c_str());
 }
 }  // namespace
@@ -78,16 +81,48 @@ int FrameCapSetting() {
 // blur-nx (2026-11-18, the game menu): the cap chosen in the menu, from the next frame (-1: frame_cap's, read at start).
 // The key itself stays as read (a string another thread would be writing); the menu writes the player's file.
 static std::atomic<int> g_frame_cap_live{-1};
-// pgr3-nx (2026-12-01): -2 is "Game" (the game's presentation interval).
+// wc14-nx (2026-12-19, the user: gameplay at 60, cutscenes and the heavy camera shots locked to 30, as the official
+// Legacy editions on the Switch): frame_cap "Auto". The cap it decided (60 or 30), from the game thread's limiter.
+static std::atomic<int> g_auto_cap_fps{60};
+// pgr3-nx (2026-12-01): -2 is "Game" (the game's presentation interval). wc14-nx: -3 is "Auto".
 void BlurSetFrameCapLive(int fps) {
-  g_frame_cap_live.store(fps == -2 ? -2 : fps < 0 ? 0 : fps, std::memory_order_relaxed);
+  g_frame_cap_live.store(fps == -2 || fps == -3 ? fps : fps < 0 ? 0 : fps, std::memory_order_relaxed);
 }
-int BlurFrameCapNow() {
+// The mode in force: -1 "Game", -3 "Auto", 0 off, else frames a second.
+static int FrameCapMode() {
   const int live = g_frame_cap_live.load(std::memory_order_relaxed);
   if (live >= 0)
     return live;
-  const int setting = live == -2 ? -1 : FrameCapSetting();
-  return setting < 0 ? g_game_interval_fps.load(std::memory_order_relaxed) : setting;
+  if (live == -2)
+    return -1;
+  if (live == -3)
+    return -3;
+  return FrameCapSetting();
+}
+int BlurFrameCapNow() {
+  const int mode = FrameCapMode();
+  if (mode == -3)
+    return g_auto_cap_fps.load(std::memory_order_relaxed);
+  return mode < 0 ? g_game_interval_fps.load(std::memory_order_relaxed) : mode;
+}
+// The game menu's row (game_menu.cpp): "Auto" or "Game" while one of them is in force; empty otherwise.
+const char *BlurFrameCapModeName() {
+  const int mode = FrameCapMode();
+  return mode == -3 ? "Auto" : mode == -1 ? "Game" : "";
+}
+
+// wc14-nx (2026-12-19): the presentation interval the game's device holds now (D3DRS_PRESENTINTERVAL, device word
+// 0x36B0), from Renut's Swap hook at every frame (d3d/hooks/device.cpp). The 360's D3D paces each swap by it; the reference
+// port's notes (docs/wc14-reference-fixes.md) have the game asking for interval 2 (30 fps) in cutscenes and many menus.
+static std::atomic<uint32_t> g_frame_interval_word{1};
+void renutNoteFrameInterval(uint32_t interval) {
+  const uint32_t was = g_frame_interval_word.exchange(interval, std::memory_order_relaxed);
+  if (was != interval) {
+    static std::atomic<uint32_t> changes{0};
+    const uint32_t n = changes.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 64 || (n & 0xFF) == 0)
+      REXLOG_INFO("[wc14] the game's presentation interval now {:08X} (was {:08X}; change {})", interval, was, n);
+  }
 }
 
 // wc14-nx (2026-12-17, console pruebas 31 and 32): the numeric cap releases each frame no sooner than the previous release
@@ -110,13 +145,123 @@ std::atomic<uint64_t> g_frame_cap_caught_up{0};  // frames released at once to c
 // the game to (30, 25 or 20; 0: none), from lsfg_present.cpp at each frame it shows.
 std::atomic<int> g_renut_lsfg_hold_fps{0};
 
+// wc14-nx (2026-12-19): frame_cap "Auto" (the user: as the official Legacy editions on the Switch, gameplay at 60, the
+// cutscenes and the heavy shots, the pro camera's and a free kick's views of the stands, locked to 30). 30 when:
+//  - the game asks for a presentation interval of 2 or more (renutNoteFrameInterval: its cutscenes and menus), or
+//  - the game cannot hold 60: the last 30 frames' mean own time (from the last release to this call, the limiter's wait
+//    left out) over wc14_auto_cap_drop_ms. The pro camera's wide shots of the stands in console prueba 48: ~1,250
+//    draws a frame against ~530, 34-36 fps (28 ms frames) for minutes. A normal match there: 59 fps, frames of 7 to 35
+//    ms around a mean of ~17 (frame_cap_catch_up evens them out), so the test is on the mean, not on single frames.
+// Back to 60 once the interval is 1 again and, for a drop by load, after wc14_auto_cap_hold_s at 30 with the last 60
+// frames' mean own time under wc14_auto_cap_return_ms. A drop again within 2 s of a return doubles the hold (at most 8x),
+// back to 1x after 30 s at 60. A 30 fps frame is two refreshes: no tearing, even pacing (frame_cap_catch_up keeps its
+// schedule across the switch).
+REXCVAR_DEFINE_DOUBLE(wc14_auto_cap_drop_ms, 20.0, "wc14-nx/Pacing",
+                      "frame_cap \"Auto\": the last 30 frames' mean time (the limiter's wait left out) over this locks "
+                      "the game to 30 (20 ms: under 50 fps)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_DOUBLE(wc14_auto_cap_return_ms, 17.5, "wc14-nx/Pacing",
+                      "frame_cap \"Auto\": back to 60 when the last 60 frames' mean time (the limiter's wait left out) is "
+                      "under this")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_DOUBLE(wc14_auto_cap_hold_s, 3.0, "wc14-nx/Pacing",
+                      "frame_cap \"Auto\": a drop to 30 by load lasts at least this many seconds")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(wc14_auto_cap_follow_interval, true, "wc14-nx/Pacing",
+                    "frame_cap \"Auto\": the game's own presentation interval 2 (its cutscenes) locks to 30 too")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace {
+struct AutoCap {
+  bool low = false, by_interval = false;
+  double work_ms[60] = {};
+  uint32_t work_at = 0, work_count = 0;
+  uint64_t low_since_ns = 0, high_since_ns = 0;
+  int hold_scale = 1;
+  uint64_t drops_load = 0, drops_interval = 0, returns = 0, frames_low = 0, frames = 0;
+};
+AutoCap g_auto;
+
+// The game thread, at each frame's limiter call: own_ms the frame's own time. Returns the cap for this frame.
+int AutoCapDecide(double own_ms, uint64_t now_ns) {
+  static const double drop_ms = REXCVAR_GET(wc14_auto_cap_drop_ms);
+  static const double return_ms = REXCVAR_GET(wc14_auto_cap_return_ms);
+  static const uint64_t hold_ns = uint64_t(std::max(0.5, REXCVAR_GET(wc14_auto_cap_hold_s)) * 1e9);
+  static const bool follow = REXCVAR_GET(wc14_auto_cap_follow_interval);
+  AutoCap &a = g_auto;
+  ++a.frames;
+  a.work_ms[a.work_at] = own_ms;
+  a.work_at = (a.work_at + 1) % 60;
+  if (a.work_count < 60)
+    ++a.work_count;
+  const auto mean_of_last = [&](uint32_t n) {  // the last n frames' mean own time (n <= work_count)
+    double sum = 0;
+    for (uint32_t i = 1; i <= n; ++i)
+      sum += a.work_ms[(a.work_at + 60 - i) % 60];
+    return n ? sum / n : 0.0;
+  };
+  const uint32_t interval = g_frame_interval_word.load(std::memory_order_relaxed);
+  const bool wants_30 = follow && interval >= 2 && interval != 0x80000000u;
+  if (!a.low) {
+    if (a.high_since_ns && now_ns - a.high_since_ns > 30'000'000'000ull)
+      a.hold_scale = 1;
+    const double mean30 = a.work_count >= 30 ? mean_of_last(30) : 0.0;
+    const bool load = mean30 > drop_ms;
+    if (wants_30 || load) {
+      if (load && !wants_30 && a.high_since_ns && now_ns - a.high_since_ns < 2'000'000'000ull)
+        a.hold_scale = std::min(8, a.hold_scale * 2);  // dropped again right after a return
+      a.low = true;
+      a.by_interval = wants_30;
+      a.low_since_ns = now_ns;
+      ++(wants_30 ? a.drops_interval : a.drops_load);
+      REXLOG_INFO("[wc14] frame_cap Auto: 30 ({}; the last 30 frames' mean {:.1f} ms, interval {:08X}, hold x{})",
+                  wants_30 ? "the game's presentation interval" : "load", mean30, interval, a.hold_scale);
+    }
+  } else {
+    ++a.frames_low;
+    if (wants_30) {
+      a.by_interval = true;
+      a.low_since_ns = now_ns;  // the hold counts from the end of the game's request
+    } else {
+      const double mean = mean_of_last(a.work_count);
+      const uint64_t hold = a.by_interval ? 0 : hold_ns * uint64_t(a.hold_scale);
+      if (now_ns - a.low_since_ns >= hold && a.work_count == 60 && mean < return_ms) {
+        a.low = false;
+        a.by_interval = false;
+        a.work_count = 0;  // the next drop is judged on frames made at 60
+        a.high_since_ns = now_ns;
+        ++a.returns;
+        REXLOG_INFO("[wc14] frame_cap Auto: 60 (the last 60 frames' mean {:.1f} ms; drops so far {} by load, {} by the "
+                    "game's interval; {} of {} frames at 30)", mean, a.drops_load, a.drops_interval, a.frames_low,
+                    a.frames);
+      }
+    }
+  }
+  const int fps = a.low ? 30 : 60;
+  g_auto_cap_fps.store(fps, std::memory_order_relaxed);
+  return fps;
+}
+}  // namespace
+
 void renutFrameLimit() {
   using clock = std::chrono::steady_clock;
   static const int configured = FrameCapSetting();
   const int live = g_frame_cap_live.load(std::memory_order_relaxed);
-  int fps = live >= 0 ? live
-                  : (live == -2 || configured < 0) ? g_game_interval_fps.load(std::memory_order_relaxed)  // "Game"
-                                                   : configured;
+  const int mode = live >= 0 ? live : live == -2 ? -1 : live == -3 ? -3 : configured;
+  // wc14-nx (2026-12-19): the frame's own time for frame_cap "Auto": from the previous call's return to this call.
+  static clock::time_point own_start{};
+  const clock::time_point own_end = clock::now();
+  int fps = mode >= 0 ? mode : mode == -1 ? g_game_interval_fps.load(std::memory_order_relaxed) : 60;  // "Game"
+  if (mode == -3) {
+    const double own_ms =
+        own_start == clock::time_point{} ? 0.0 : std::chrono::duration<double, std::milli>(own_end - own_start).count();
+    fps = AutoCapDecide(own_ms, uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                             own_end.time_since_epoch()).count()));
+  }
+  struct OwnStartAtExit {  // every return below: the next frame's own time starts here
+    clock::time_point &at;
+    ~OwnStartAtExit() { at = clock::now(); }
+  } own_start_at_exit{own_start};
   // Port 742: LSFG's 25 x2 / 20 x2, the game at that rate at most (a lower cap stays).
   if (const int held = g_renut_lsfg_hold_fps.load(std::memory_order_relaxed); held > 0 && (fps <= 0 || fps > held))
     fps = held;

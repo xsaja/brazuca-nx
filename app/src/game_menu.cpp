@@ -74,6 +74,7 @@ REXCVAR_DEFINE_INT32(menu_background_opacity, 80, "UI",
 // blur_keys.cpp: the frame cap from the next frame, and the one in force.
 void BlurSetFrameCapLive(int fps);
 int BlurFrameCapNow();
+const char *BlurFrameCapModeName();  // wc14_keys.cpp (wc14-nx): "Auto" or "Game" while in force
 
 namespace blur {
 
@@ -563,7 +564,9 @@ std::vector<Setting> MakeSettings(const std::string& file) {
   // pgr4-nx (2026-12-11, the user: "make sure you can change the frame cap in increments of 5 from 30 to 60 please in
   // the user menu"): 30 to 60 in steps of 5 (katamari_keys.cpp's limiter paces any rate).
   {
-    std::vector<Choice> caps{Q("Game", "Game")};
+    // wc14-nx (2026-12-19, the user): "Auto" first: 60 in play, 30 in the cutscenes and the shots the console cannot
+    // hold at 60 (wc14_keys.cpp). The numbers and Off stay for whoever wants them (an overclocked console).
+    std::vector<Choice> caps{Q("Auto (60/30)", "Auto"), Q("Game", "Game")};
     for (int fps = 30; fps <= 60; fps += 5)
       caps.push_back(Q(std::to_string(fps) + " fps", std::to_string(fps)));
     caps.push_back(Q(Tr(C_OFF), "Off"));
@@ -791,6 +794,8 @@ int FindChoice(const Setting& s, const std::string& raw) {
 
 std::string CurrentRaw(const Setting& s) {
   if (s.key == "frame_cap") {
+    if (const char *mode = BlurFrameCapModeName(); mode && *mode)
+      return mode;  // wc14-nx: "Auto" / "Game" (their rate changes with the scene)
     const int fps = BlurFrameCapNow();
     return fps <= 0 ? "Off" : std::to_string(fps);
   }
@@ -1087,7 +1092,8 @@ void GameMenuDialog::Apply(Setting& s) {
     return;  // read at start: written for the next one
   const Choice& c = s.choices[size_t(s.value)];
   if (s.key == "frame_cap") {
-    BlurSetFrameCapLive(c.raw == "Off" ? 0 : c.raw == "Game" ? -2 : std::atoi(c.raw.c_str()));  // pgr3-nx: -2 "Game"
+    BlurSetFrameCapLive(c.raw == "Off" ? 0 : c.raw == "Game" ? -2 : c.raw == "Auto" ? -3  // pgr3-nx: -2 "Game"
+                                                                                  : std::atoi(c.raw.c_str()));  // wc14-nx: -3 "Auto"
     return;
   }
   if (s.key == "menu_font") {  // the atlas made again before the next frame, with this font
