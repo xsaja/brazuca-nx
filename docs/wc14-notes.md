@@ -325,7 +325,10 @@ sha1 71d3dd3e...; powdll ceb9f8be...; FootballCompEng 504b51ac...). The same cod
 profile serve all three. What differs is data only: the language archives (`fre_fr`, `spa_mx` / `por_br` against
 `ger_de`, `ita_it`), `data/loc/locale.big`, `data7.big`/`.bh`, `datax.big`, a few hundred bytes of `data1.big`, and four
 French adidas movies. Nothing in app/ keys on our disc's files or media ID. To test on the console: each disc's files
-as the game folder. Media `12BDAEFA` (version 15) not seen yet.
+as the game folder. The fourth, the European Fr/Es/Nl disc (media `12BDAEFA`, version 15), checked the same day: the
+same images again. Its language archives are `fre_fr`, `spa_es` (Spain's Spanish; the USA disc has `spa_mx`) and
+`dut_nl`, and it has no `eng_us_2.big`: the only disc of the four without the English archive (592 MB, likely the
+English commentary). All four editions in TU1's zip run one code image.
 
 ## Next
 
