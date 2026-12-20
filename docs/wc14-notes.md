@@ -330,6 +330,27 @@ same images again. Its language archives are `fre_fr`, `spa_es` (Spain's Spanish
 `dut_nl`, and it has no `eng_us_2.big`: the only disc of the four without the English archive (592 MB, likely the
 English commentary). All four editions in TU1's zip run one code image.
 
+### TU1 measured (2026-12-19, nothing in the port changed)
+
+Work folder `out/tu1_analysis/` (ignored): the generator runs on `default.xex` with the update's `default.xexp` next to
+it (the runtime's loader applies it: "XEX patch applied successfully: base version 0.0.0.13, new version 0.0.1.13";
+`REXGLUE_DUMP_IMAGE` writes the patched image). Minimal configs; the TU1 tree needs 11 tail targets as functions
+(`app/renut_config.toml` there), and generates in 30 s.
+
+- A relink, not a small patch: .text 0x18511A8 -> 0x1851870 bytes, 99 % of its words differ, `.data` 30 %. Functions
+  113,670 -> 113,680; tools/map_functions.py pairs 107,665 (52,906 the same text, 51,339 the same shape, 88 changed,
+  3,330 doubtful), 6,005 unpaired. The frame limiter sub_82366AB0 is at 0x82359A38; the D3D library moved by about
+  +0x2A0 (D3DDevice_AddRef-area 0x8246FBD0 -> 0x8246FE70).
+- The 319 D3D hook addresses: all paired (289 the same text, 43 the same shape, 4 doubtful): the device layout is
+  probably unchanged; to check.
+- tools/remap_addresses.py --dry-run over the hooks, d3d headers, overrides.toml, renut_funcs.toml, the hot lists,
+  wc14_frame_limiter.cpp and wc14_entry_hooks.py: 2,780 addresses, 1,527 mapped. Most of the rest is overrides.toml
+  (1,045: its boundaries come from tools that can be run again on the TU1 image) and data addresses in the hook files'
+  comments (other games' addresses); the hand-checked part is the hooks' real data constants and ~45 doubtful starts.
+- The update also patches both DLLs (`*.xex.dllp`) and adds `patch.big` (BIG4: `data/attribdb2/attribdb.bin`, a
+  stadium UI archive, options.txt), identical in every disc's TU1.
+- The USA disc plus its TU1 gives a byte-identical image to ours plus ours: one TU1 build serves every disc.
+
 ## Next
 
 1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs
