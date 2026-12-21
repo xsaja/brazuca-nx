@@ -351,13 +351,35 @@ it (the runtime's loader applies it: "XEX patch applied successfully: base versi
   stadium UI archive, options.txt), identical in every disc's TU1.
 - The USA disc plus its TU1 gives a byte-identical image to ours plus ours: one TU1 build serves every disc.
 
-## Next
+## Next: the phases (agreed with the user 2026-12-21; nothing started, the user says when)
 
-1. Further on the emulated GPU (input past the language screen and the movies, the menus, a match), and the DLLs
-   as static modules in the NRO.
-2. Renut's Direct3D at this game's addresses (XDK 2.0.21250): the state tables, the device layout, the hook map.
-3. The game's shaders out of its BIG4 archives (or the PC runs' captures), then the GLSL package for the NRO.
-4. The register-diet audits, CG-13's census, the calling-convention census.
+Standing rules: local commits only; ask before any build or codegen; few console tests, so changes go in bundles.
+
+**Phase 1: base sync (ultimate base 14672d47 -> 5c5e409a, ports 949-987 and MasaGratoR's PR 5).** Take everything
+useful to this port, break nothing that works. In: port 974 (the machine copies' raw rule and `REX_STACK_FWD4`: a real
+bug here, wc14's copies `sub_83A7E168` (a stale vector stored to guest memory, the RR6 shape) and `sub_836E0A48` (to the
+stack); those copies made afresh, not only rewritten), 960 (`switch_commit_on_first_touch`), 975-977 (`call_reloads.py`
+sees every call; post_codegen runs it with `--restore`), 984 (AddRef count from d3d.h; ours is 0x3C either way), 985,
+986 (wider generic shader variant; measure), 949 (uam's colour-output check), 973, 979/982 (tools, the hot list's 47),
+981, PR 5 (`switch_perf.cpp` closes its clkrst/ts sessions). Out or off: Katamari's draw-thread rounds (950/959),
+Hydro Thunder's and Space Marine's game-specific ports unless off by default, PC/Ryujinx-only fixes. Method as the last
+sync (`docs/ultimate-sync.md`, `ult_port_sync.py --range`), wc14's own changes kept (frame limiter, Auto cap, cached
+level readbacks, localized_bulk).
+
+**Phase 2: one build for prueba 49.** Carries the sync, the cached level readbacks (1cf04379) and the Auto 60/30 cap
+(bb851d11, L3+R3 menu "Auto (60/30)"). Needs post_codegen at least (the copies), so not the plain incremental
+`use49.bat`. The user plays with the USA disc's files (Spanish, `spa_mx`) and the 2014-07-15 squads/assets saves from
+`isos para revisar/para la SD/` on the SD. Check: no regressions, the pro camera and free kicks at a steady 30, the
+normal camera at 60, the two fixed copies.
+
+**Phase 3: TU1** (measured above: a relink, every D3D hook paired). `tools/remap_addresses.py` for real, the ~45
+doubtful starts and the hooks' data constants by hand, overrides.toml's boundaries made again on the TU1 image, the
+DLL patches and `patch.big` (the runtime applies `default.xexp`; check the `.dllp` and the update data mount), a full
+codegen + post_codegen, a new machine-copies list, then prueba 50 (PGO session) and prueba 51 (the PGO build). One
+NRO for every disc (USA + TU1 == ours + TU1).
+
+**Phase 4:** the pre-match minigame's GPU (crowd card fill, 34-42 ms a frame); the other discs on the console
+(Brazil, Europe without `eng_us_2.big`).
 
 ## The black stands: the crowd is a resolve the CPU reads
 
