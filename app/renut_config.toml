@@ -80,7 +80,7 @@ setjmp_address = 0x839E6520
 longjmp_address = 0x839E7D10
 
 project_name = "renut"
-file_path = "assets/default.xex"
+file_path = "assets_tu1/default.xex"
 out_directory_path = "generated"
 
 [functions]

@@ -48,3 +48,7 @@ pgo/*
 # 2026-11-11 (port 81): the in-place copies' form has a profile of its own (CMake BANJO_PGO_DIR_IN_PLACE), kept the same way
 pgo-inplace/*
 !pgo-inplace/*.gcda
+
+# wc14-nx (2026-12-22): the code files of the game with title update 1 (a copy), and the tree generated without it
+app/assets_tu1/
+app/generated*_base/

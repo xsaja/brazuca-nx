@@ -29,7 +29,7 @@ fp_moves_modeless = true
 non_volatile_as_local = false
 elide_lr_stores = false
 non_argument_as_local = false
-file_path = "assets/dlc/dlc_FootballCompEng/dlc/FootballCompEng/FootballCompEngzf.xex.dll"
+file_path = "assets_tu1/dlc/dlc_FootballCompEng/dlc/FootballCompEng/FootballCompEngzf.xex.dll"
 out_directory_path = "generated_footballcompeng"
 
 [functions]

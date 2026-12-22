@@ -623,7 +623,6 @@
 "0x8362188C" = { }  # base 0x8362124C: 1 instructions, gap sweep
 "0x836219FC" = { }  # base 0x836213BC: 1 instructions, gap sweep
 "0x83621B24" = { }  # base 0x836214E4: 1 instructions, gap sweep
-"0x8363F800" = { }  # base 0x8363F4B0: 1 instructions, gap sweep
 "0x8363F8E4" = { }  # base 0x8363F594: 1 instructions, gap sweep
 "0x83640BA4" = { }  # base 0x83640884: 1 instructions, gap sweep
 "0x83646758" = { }  # base 0x83646410: 1 instructions, gap sweep
@@ -881,3 +880,29 @@
 # "0x836060F4" = { }  # 1 instructions, gap sweep (its twin is inside a function there)
 # "0x83679A5C" = { }  # 1 instructions, gap sweep (its twin is inside a function there)
 # "0x83B9E59C" = { }  # 1 instructions, gap sweep (its twin is inside a function there)
+
+# TU1's own code (2026-12-22): a branch goes to each and no function held it (the generator's "unresolved calls").
+"0x82483290" = { }  # tail branch from 0x8364ECE0
+"0x8249DD98" = { }  # tail branch from 0x824A9294
+"0x82482FA0" = { }  # tail branch from 0x82F71A78
+
+# tools/built_ptr_scan.py on TU1's code: MSVC virtual-call thunks (0x82CE0004, built at 0x82FC3B2C, is a constant: the
+# twin of the base's false hit 0x83A70004).
+"0x82EFD140" = { }  # 4 instructions, built at 0x82EC863C (+13 more)
+"0x82F4CAF0" = { }  # 4 instructions, built at 0x82F4FB14 (+1 more)
+"0x8327BD50" = { }  # 4 instructions, built at 0x82EC91A8 (+12 more)
+
+# Code pointers into unclaimed gaps, stored in data (vtables, callback tables) or built in code (lis/addi:
+# callbacks passed at run time), accepted by tools/pointer_fixpoint.py pass 1: the scratch listing fits
+# in the gap (or continues only into a registered function it branches to: "then the registered tail"),
+# ends in a terminator and reads no register that is undefined at a function entry. The comment says
+# where the pointer is stored ("pointer at") or built ("built at", inside the code range).
+"0x823507E0" = { }  # 1 instructions, pointer at 0x820042B0
+"0x82493748" = { }  # 3 instructions, pointer at 0x820278A0 (+1 more)
+"0x82493750" = { }  # 1 instructions, pointer at 0x82027888 (+1 more)
+
+# Complete functions in unclaimed gaps without a pointer the pointer sweep sees (tools/gap_sweep.py pass 1): the scratch listing fits in the gap (or continues only into a registered tail it branches
+# to), ends in a terminator, reads no register that is undefined at a function entry. First case:
+# 0x82689770, the first PC boot's "Call to invalid or unregistered function".
+"0x82436608" = { }  # 1 instructions, gap sweep
+"0x82D50040" = { }  # 1 instructions, gap sweep
