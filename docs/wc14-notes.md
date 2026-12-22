@@ -442,7 +442,8 @@ NRO for every disc (USA + TU1 == ours + TU1).
 - The functions the port replaces or enters by hand (memcpy, memset, memmove, state flush, matrix copy, the audio three,
   limiter, crowd) are the same instruction for instruction but for data addresses.
 - `overrides.toml`: 823 entries placed, 33 commented out at its end (one-word gap pieces, and 0x8265DCA8 / 0x82F72320, which
-  a data pointer names: look at them first). `renut_config.toml`: 0x8243356C and 0x8243358C left with their old address.
+  a data pointer names: look at them first). `renut_config.toml`: the non_argument keep
+  list equals the audit run on TU1's own code (tools/non_argument_audit.py on out/tu1_analysis: 174 of 174, as on the base).
 - Without `default.xexp` the start stops with the reason in the log (`RenutApp::CheckTitleUpdate`).
 - The SD: an `update` folder beside the NRO with the update's files as they are (`default.xexp`, `dlc/`, `patch.big`,
   `patch.bh`). The game opens `Update:\patch.big` itself; the runtime finds the modules' `.dllp` there.
@@ -452,6 +453,17 @@ Left for the code generation: `default.xexp` beside the `default.xex` it reads (
 folder: use a copy or ask); the two DLLs' own addresses (`config/dll_*.toml`: they need the patched DLL images); the
 non_argument audit (tools/non_argument_audit.py --noreturn=839E7D10) and read_before_write.py on TU1's code; the gap and pointer
 tools; tools/tests/audio_mix_native_test.py (already at TU1's addresses, so it needs TU1's app/generated).
+
+**From nfsmw-nx 2.0.0-2.0.2 (read 2026-12-22; github.com/StevensND/nfsmw-nx, GPL-3.0, on the same base; nothing brought yet).**
+- Switch Frame Tap (docs/switch-frame-tap.md there): the swapchain's images in one block of their own with ordinary memory each
+  side (`makeIsolatedBlock`, plume_deko3d), `__nx_exception_ignoredebug = 1`, core 3 left free while a debugger is attached.
+- `nfsmw_shaders_en_ram` (banjo_renut_deko3d.cpp): the shader cache read whole at the start and written by its own thread.
+- The window's format put back to "not set" between two swapchains (2359-0001 on firmware 23.0.1).
+- `WholeHash3D` for every texture with the store cards: textures loaded one after another at one address.
+- `RENUT_PIN_HOT_CODE`, which our base has off; `nfsmw_tapados` (objects hidden by the last frame's depth not drawn).
+- The updater (nfsmw_actualizacion.cpp: GitHub release, SHA-256, .old kept, toml merged) and the L+R+Up panels
+  (nfsmw_panel_perfil.cpp). The updater needs a public repository with releases.
+- Already here: GPU 460.8 MHz handheld, the fourth core, LSFG.
 
 **Phase 4:** the pre-match minigame's GPU (crowd card fill, 34-42 ms a frame); the other discs on the console
 (Brazil, Europe without `eng_us_2.big`).
