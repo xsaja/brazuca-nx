@@ -41,6 +41,17 @@ namespace os::switch_cpu_profiler
     // thread list, the entries are left out of this report.
     void AppendThreadCpuUsage(std::string& out);
 
+    // wc14-nx (2026-12-22, the performance panels; nfsmw-nx's CalcularHilos): each thread's CPU use since the last call
+    // (percent of one core) and the core it ran on most, the busiest first; 0.5 % and above. Its own counts, so the
+    // log's lines above keep their window. One caller (the UI thread).
+    struct ThreadRow
+    {
+        char name[32];
+        double percent;
+        int core;
+    };
+    size_t ThreadRows(ThreadRow* rows, size_t max);
+
     // The registered threads (kernel handle and name), for the stall watchdog. Returns how many were copied.
     struct ThreadInfo
     {

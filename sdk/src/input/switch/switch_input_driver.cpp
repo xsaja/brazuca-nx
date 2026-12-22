@@ -138,6 +138,13 @@ REXCVAR_DEFINE_BOOL(input_achievements_zl_zr_right, false, "Input",
                     "(f3-nx: with input_lr_dpad_menus = false, the list keeps a combination)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// wc14-nx (2026-12-22, the user: "un menu profiler ... al presionar l+r+flecha arriba"; nfsmw-nx 2.0's combination): the
+// performance panels (the app's bind_profiler, F5). With input_lr_dpad_menus on, L+R+Up stays the SDK's debug overlay.
+REXCVAR_DEFINE_BOOL(input_lr_up_profiler, true, "Input",
+                    "L+R+Up shows or hides the performance panels; while L and R are held, Up does not reach the game. "
+                    "false: L+R+Up goes to the game only")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 // asura-nx (v1.0.0): while the whole game-menu combo is held, none of its buttons reach the game (a combo with fewer than
 // two of L, R, ZL and ZR, PLUS+MINUS for example, reached it while it opened the menu). false: only blur-nx's shoulder
 // rule below, as before.
@@ -1436,6 +1443,11 @@ void SwitchInputDriver::Poll(size_t index) {
     gamepad.thumb_rx = static_cast<int16_t>(0);
     gamepad.thumb_ry = static_cast<int16_t>(0);
   }
+  // wc14-nx (2026-12-22, input_lr_up_profiler): the Up of L+R+Up is the panels', not the game's.
+  static const bool up_is_panels = REXCVAR_GET(input_lr_up_profiler) && !REXCVAR_GET(input_lr_dpad_menus);
+  if (up_is_panels && (held & kMoveOverlay) == kMoveOverlay && (held & HidNpadButton_Up) != 0) {
+    gamepad.buttons = static_cast<uint16_t>(uint16_t(gamepad.buttons) & ~X_INPUT_GAMEPAD_DPAD_UP);
+  }
 
   if (std::memcmp(&gamepad, &slot.state.gamepad, sizeof(gamepad)) != 0) {
     slot.state.gamepad = gamepad;
@@ -1460,6 +1472,7 @@ extern "C" void RexSwitchPerfToggleAb(void);
  *   L + R + Down  -> log console
  *   L + R + Left  -> achievements
  *   L + R + ZL    -> GPU A/B test lap (for measuring, not for playing; port 621: input_lr_zl_ab_lap)
+ *   L + R + Up    -> the performance panels (wc14-nx: input_lr_up_profiler, with input_lr_dpad_menus off)
  *   ZL + ZR + Right -> achievements (port 621: with input_achievements_zl_zr_right only)
  *   L + R + right stick -> moves the debug overlay if it is open
  *                          (its position is saved; see Poll and debug_overlay.cpp)
@@ -1520,6 +1533,26 @@ void SwitchInputDriver::DispatchMenuShortcuts(Slot& slot, uint64_t held) {
       REXLOG_INFO("menu shortcut: {}", rex::ui::VirtualKeyToString(vk));
     }
     slot.menu_shortcuts = now ? (slot.menu_shortcuts | bit) : (slot.menu_shortcuts & ~bit);
+  }
+
+  // wc14-nx (2026-12-22): the performance panels, once per press (input_lr_up_profiler).
+  static const bool lr_up_profiler = REXCVAR_GET(input_lr_up_profiler) && !lr_dpad_menus;
+  if (lr_up_profiler) {
+    const uint64_t kBitProfiler = uint64_t(1) << 22;  // a bit no other shortcut uses
+    const bool now = modifier && (held & HidNpadButton_Up) != 0 && !game_menus(kModifier | HidNpadButton_Up);
+    const bool before = (slot.menu_shortcuts & kBitProfiler) != 0;
+    if (now && !before) {
+      auto press = [] {
+        rex::ui::KeyEvent keystroke(nullptr, rex::ui::VirtualKey::kF5, 1, false, false, false, false, false);
+        rex::ui::ProcessKeyEvent(keystroke);
+      };
+      rex::ui::Window* const window = window_ui_.load(std::memory_order_acquire);
+      if (!window || !window->app_context().CallInUIThread(press)) {
+        press();
+      }
+      REXLOG_INFO("menu shortcut: the performance panels (L+R+Up)");
+    }
+    slot.menu_shortcuts = now ? (slot.menu_shortcuts | kBitProfiler) : (slot.menu_shortcuts & ~kBitProfiler);
   }
 
   /*

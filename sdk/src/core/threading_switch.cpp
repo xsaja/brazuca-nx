@@ -97,6 +97,10 @@ REXCVAR_DEFINE_STRING(switch_thread_priorities, "", "Threading",
                       "threads at 0x2A-0x2D). Example: \"Game Master=0x3A,JQ Worker 0=0x3A\". Empty: no change")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // blur-nx (2026-11-12, CPU batch 3; codegen-ideas-3 CG-02): see RexSwitchApplyNamedPriority.
+REXCVAR_DEFINE_INT32(switch_stream_free_core3, 1, "Threading",
+                     "Core 3 for a capture tool (Switch Frame Tap): 1 = the XMA decoder leaves it while a debugger is "
+                     "attached, 2 = always, 0 = never")
+    .range(0, 2);
 REXCVAR_DEFINE_STRING(switch_thread_cores, "", "Threading",
                       "Host core masks for named threads, set when a thread takes its name: a comma-separated list of "
                       "NAME_PREFIX=MASK or MASK@CORE (bits 0-3 = cores 0-3, within the process's cores; CORE the preferred "

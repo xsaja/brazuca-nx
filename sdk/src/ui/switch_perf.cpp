@@ -1498,6 +1498,47 @@ void SystemCoreGap(u64 gap_ns) {
   }
 }
 
+/*
+ * wc14-nx (2026-12-22, from nfsmw-nx 2.0.1's OverlayMain, docs/switch-frame-tap.md there): core 3 for a capture tool.
+ * Switch Frame Tap streams through a debug handle and works on core 3. While a debugger is attached, the XMA Decoder
+ * (this port's heaviest thread there) runs on the app's cores, and gets back what it had when the tool lets go. The
+ * game's mixer and the audio output stay: the mixer is on core 3 so that it does not run beside the thread that copies
+ * its block. Looked at once a second (one system call). switch_stream_free_core3: 1 automatic, 2 always, 0 never.
+ */
+void StreamCore3(u64 now, u64 tick_freq) {
+  static u64 last = 0;
+  static u32 moved = 0;
+  static s32 preferred = -1;
+  static u64 mask = 0;
+  if (last && now - last < tick_freq) return;
+  last = now;
+  const u64 mode = OverlayKey("switch_stream_free_core3", 1);
+  const int core = RexSwitchSystemCore();
+  if (core < 0 || (mode == 0 && !moved)) return;
+  u64 attached = 0;
+  if (R_FAILED(svcGetInfo(&attached, InfoType_DebuggerAttached, INVALID_HANDLE, 0))) attached = 0;
+  const bool want = mode == 2 || (mode == 1 && attached != 0);
+  if (want == (moved != 0)) return;
+  u32 decoder = 0;
+  for (const Slot& s : g_slots) {
+    const u32 h = s.handle.load(std::memory_order_relaxed);
+    if (h && std::strncmp(s.name, "XMA Decoder", 11) == 0) decoder = h;
+  }
+  if (want) {
+    const u32 others = RexSwitchProcessCoreMask() & ~(1u << core);
+    if (!decoder || !others || R_FAILED(svcGetThreadCoreMask(&preferred, &mask, decoder)) ||
+        (mask & (1ull << core)) == 0 || R_FAILED(__real_svcSetThreadCoreMask(decoder, -1, others)))
+      return;
+    moved = decoder;
+  } else {
+    if (moved == decoder) (void)__real_svcSetThreadCoreMask(decoder, preferred, u32(mask));
+    moved = 0;
+  }
+  std::fprintf(stderr, "[stream] the XMA decoder %s core %d (debugger %s)\n", want ? "left" : "is back on", core,
+               attached ? "attached" : "not attached");
+  std::fflush(stderr);
+}
+
 void OverlayMain(void*) {
   const u64 tick_freq = armGetSystemTickFreq();
   const u64 gap_ns = std::min<u64>(OverlayKey("switch_overlay_core_gap_ms", 20), 100) * 1000000ULL;
@@ -1625,6 +1666,7 @@ void ProfilerMain(void*) {
   size_t mode_index = 0;
   while (true) {
     __real_svcSleepThread(sample_stacks ? sample_interval_ns : kPassiveIntervalNs);
+    StreamCore3(armGetSystemTick(), tick_freq);
 
     for (size_t tries = 0; sample_stacks && tries < kMaxThreads; ++tries) {
       const size_t idx = rr;
@@ -2125,7 +2167,22 @@ static bool AsyncPresentQueue(NWindow* nw, s32 slot, const NvMultiFence* fence) 
   return true;
 }
 
-Result __wrap_nwindowDequeueBuffer(NWindow* nw, s32* out_slot, NvMultiFence* out_fence) {
+// wc14-nx (2026-12-22, from nfsmw-nx 2.0.1, its issue 38): deko3d turns any failure of this call into 2359-0001 and
+// drops the cause: it is written here, with the window's state.
+static Result NoteDequeueFailure(const NWindow* nw, Result rc) {
+  if (R_FAILED(rc)) [[unlikely]] {
+    std::fprintf(stderr,
+                 "[window] dequeue refused: 0x%x (%04u-%04u); %ux%u format %u usage 0x%x, slot held %d, configured "
+                 "0x%lx, requested 0x%lx, connected %d\n",
+                 rc, 2000 + R_MODULE(rc), R_DESCRIPTION(rc), nw ? nw->width : 0, nw ? nw->height : 0,
+                 nw ? nw->format : 0, nw ? nw->usage : 0, nw ? nw->cur_slot : -1, nw ? nw->slots_configured : 0,
+                 nw ? nw->slots_requested : 0, nw ? int(nw->is_connected) : 0);
+    std::fflush(stderr);
+  }
+  return rc;
+}
+
+static Result DequeueBuffer(NWindow* nw, s32* out_slot, NvMultiFence* out_fence) {
   AsyncPresent& a = g_async;
   if (a.state.load(std::memory_order_acquire) <= 0) return __real_nwindowDequeueBuffer(nw, out_slot, out_fence);
   mutexLock(&a.mutex);
@@ -2136,12 +2193,19 @@ Result __wrap_nwindowDequeueBuffer(NWindow* nw, s32* out_slot, NvMultiFence* out
     if (R_SUCCEEDED(rc)) {
       if (out_slot) *out_slot = a.held_slot;
       if (out_fence) *out_fence = a.held_fence;
+      mutexUnlock(&a.mutex);
+      return rc;
     }
-    mutexUnlock(&a.mutex);
-    return rc;
+    // (nfsmw-nx, the same issue: the dequeue made ahead failed, perhaps on a window set up again since: asked again.)
+    std::fprintf(stderr, "[window] the dequeue made ahead failed (0x%x): asked again\n", rc);
+    std::fflush(stderr);
   }
   mutexUnlock(&a.mutex);
   return __real_nwindowDequeueBuffer(nw, out_slot, out_fence);
+}
+
+Result __wrap_nwindowDequeueBuffer(NWindow* nw, s32* out_slot, NvMultiFence* out_fence) {
+  return NoteDequeueFailure(nw, DequeueBuffer(nw, out_slot, out_fence));
 }
 
 void RexSwitchPerfPresentQuiesce(NWindow* nw) {

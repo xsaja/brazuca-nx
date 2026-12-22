@@ -26,6 +26,7 @@ extern "C" bool RexSwitchPerfStacksActive(void);
 #endif
 
 REXCVAR_DECLARE(bool, banjo_show_profiler);
+REXCVAR_DECLARE(double, wc14_profiler_scale);
 
 class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
  public:
@@ -56,10 +57,17 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
     if (!REXCVAR_GET(banjo_show_profiler)) return;
     if (!AppImGuiReady()) return;  // renut-ultimate (port 66)
 
-    ImGui::SetNextWindowSize(ImVec2(560.0f, 0.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 580.0f, 20.0f), ImGuiCond_FirstUseEver);
+    // wc14-nx (2026-12-22): L+R+Up opens these on the console, where nothing can drag or unfold a window: placed from the
+    // screen's size each frame, over the game without taking the controller.
+    const float scale = float(REXCVAR_GET(wc14_profiler_scale));
+    constexpr ImGuiWindowFlags kPassive = ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
+                                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse;
+    ImGui::SetNextWindowSize(ImVec2(std::min(470.0f * scale, io.DisplaySize.x - 20.0f), 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 10.0f, 10.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.75f);
     bool open = true;
-    if (ImGui::Begin("Profiler", &open)) {
+    if (ImGui::Begin("Profiler", &open, kPassive)) {
+      ImGui::SetWindowFontScale(scale);
       DrawGraph();
 
       ImGui::Separator();
@@ -85,6 +93,17 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
       const std::string device = banjo::profiler::RendererDevice();
       if (!device.empty()) ImGui::Text("Device: %s", device.c_str());
 
+#if REX_PLATFORM_SWITCH
+      // wc14-nx (2026-12-22): the busiest threads and their core, twice a second, always unfolded (no touch docked).
+      if (io.DeltaTime > 0.0f) threads_age_ += io.DeltaTime;
+      if (threads_age_ >= 0.5f) {
+        threads_age_ = 0.0f;
+        if (const size_t n = os::switch_cpu_profiler::ThreadRows(rows_.data(), rows_.size())) row_count_ = n;
+      }
+      ImGui::Separator();
+      for (size_t i = 0; i < std::min<size_t>(row_count_, 10); ++i)
+        ImGui::Text("%-28.28s %5.1f%%  core %d", rows_[i].name, rows_[i].percent, rows_[i].core);
+#else
       // CPU use is measured since the previous query, so ask once a second (Unleashed: once per report).
       if (io.DeltaTime > 0.0f) threads_age_ += io.DeltaTime;
       if (threads_age_ >= 1.0f) {
@@ -96,15 +115,18 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
         ImGui::TextWrapped("%s", last_threads_.c_str());
         ImGui::TreePop();
       }
+#endif
     }
     ImGui::End();
     if (!open) rex::cvar::SetFlagByName("banjo_show_profiler", "false");
 
     // Bottom-left detailed frame pacing / vblanks / process CPU / waits panel (NFSMW-NX / LMNX style)
-    ImGui::SetNextWindowSize(ImVec2(680.0f, 0.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(20.0f, std::max(20.0f, io.DisplaySize.y - 315.0f)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(std::min(660.0f * scale, io.DisplaySize.x - 20.0f), 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(10.0f, io.DisplaySize.y - 10.0f), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+    ImGui::SetNextWindowBgAlpha(0.75f);
     bool pacing_open = true;
-    if (ImGui::Begin("Profiler (Renut)", &pacing_open)) {
+    if (ImGui::Begin("Profiler (Renut)", &pacing_open, kPassive)) {
+      ImGui::SetWindowFontScale(scale);
       if (io.DeltaTime > 0.0f) pacing_age_ += io.DeltaTime;
       if (pacing_age_ >= 0.25f) {
         pacing_age_ = 0.0f;
@@ -190,7 +212,7 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
 
   void DrawGraph() {
     ImGui::TextUnformatted("Frame Time (ms)");
-    const ImVec2 size(ImGui::GetContentRegionAvail().x, 160.0f);
+    const ImVec2 size(ImGui::GetContentRegionAvail().x, 110.0f);
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const ImVec2 p1(p0.x + size.x, p0.y + size.y);
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -225,6 +247,10 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
   std::array<std::array<float, kHistoryCount>, kSeriesCount> history_{};
   size_t index_ = 0;
   std::string last_threads_;
+#if REX_PLATFORM_SWITCH
+  std::array<os::switch_cpu_profiler::ThreadRow, 64> rows_{};
+  size_t row_count_ = 0;
+#endif
   float threads_age_ = 0.0f;
   float cpu_age_ = 0.0f;
   float pacing_age_ = 1.0f;

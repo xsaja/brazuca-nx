@@ -25,6 +25,9 @@
 
 REXCVAR_DEFINE_BOOL(banjo_show_profiler, false, "Nuts&Bolts/Profiler",
     "Show the CPU/GPU profiler window (Unleashed's F1 profiler; F5 toggles it on PC).");
+// wc14-nx (2026-12-22): L+R+Up on the console (input_lr_up_profiler).
+REXCVAR_DEFINE_DOUBLE(wc14_profiler_scale, 1.2, "Nuts&Bolts/Profiler", "Size of the performance panels' text and windows")
+    .range(0.8, 2.5);
 // banjo-nx (2026-10-21, the user's request: off in every config): reNut's FPS counter in the top-left corner (F1 on PC).
 REXCVAR_DEFINE_BOOL(banjo_show_fps, true, "Nuts&Bolts/Profiler",
     "Show reNut's FPS counter (frames per second, CPU and GPU ms) in the top-left corner (F1 toggles it on PC). Read "

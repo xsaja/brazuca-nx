@@ -880,6 +880,62 @@ void os::switch_cpu_profiler::AppendThreadCpuUsage(std::string& out)
     mutexUnlock(&g_slotsMutex);
 }
 
+size_t os::switch_cpu_profiler::ThreadRows(ThreadRow* rows, size_t max)
+{
+    struct Last
+    {
+        uint32_t handle;
+        uint64_t core[4];
+    };
+    static Last last[MAX_THREADS]{};
+    static uint64_t lastTick = 0;
+
+    if (!mutexTryLock(&g_slotsMutex))
+        return 0;
+    const uint64_t now = armGetSystemTick();
+    const double window = lastTick ? double(now - lastTick) : 0.0;
+    lastTick = now;
+    size_t count = 0;
+    for (size_t i = 0; i < MAX_THREADS; i++)
+    {
+        const ThreadSlot& thread = g_slots[i];
+        Last& before = last[i];
+        if (!thread.active)
+        {
+            before.handle = 0;
+            continue;
+        }
+        const bool known = before.handle == thread.handle;
+        before.handle = thread.handle;
+        uint64_t sum = 0, most = 0;
+        int core = 0;
+        for (int c = 0; c < 4; c++)
+        {
+            uint64_t ticks = 0;
+            if (R_FAILED(svcGetInfo(&ticks, InfoType_ThreadTickCount, thread.handle, uint64_t(c))))
+                ticks = before.core[c];
+            const uint64_t step = known && ticks > before.core[c] ? ticks - before.core[c] : 0;
+            before.core[c] = ticks;
+            sum += step;
+            if (step > most)
+            {
+                most = step;
+                core = c;
+            }
+        }
+        const double percent = window > 0.0 ? 100.0 * double(sum) / window : 0.0;
+        if (percent < 0.5 || count >= max)
+            continue;
+        ThreadRow& row = rows[count++];
+        snprintf(row.name, sizeof(row.name), "%s", thread.name);
+        row.percent = percent;
+        row.core = core;
+    }
+    mutexUnlock(&g_slotsMutex);
+    std::sort(rows, rows + count, [](const ThreadRow& a, const ThreadRow& b) { return a.percent > b.percent; });
+    return count;
+}
+
 uint64_t os::switch_cpu_profiler::TotalThreadTicks()
 {
     uint64_t total = 0;

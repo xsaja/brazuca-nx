@@ -454,7 +454,17 @@ folder: use a copy or ask); the two DLLs' own addresses (`config/dll_*.toml`: th
 non_argument audit (tools/non_argument_audit.py --noreturn=839E7D10) and read_before_write.py on TU1's code; the gap and pointer
 tools; tools/tests/audio_mix_native_test.py (already at TU1's addresses, so it needs TU1's app/generated).
 
-**From nfsmw-nx 2.0.0-2.0.2 (read 2026-12-22; github.com/StevensND/nfsmw-nx, GPL-3.0, on the same base; nothing brought yet).**
+**From nfsmw-nx 2.0.0-2.0.2 (read 2026-12-22; github.com/StevensND/nfsmw-nx, GPL-3.0, on the same base).**
+Written on `tu1` 2026-12-22, syntax-checked with the Switch compiler, never built nor run on a console:
+Switch Frame Tap, the shader cache in memory, the window's format, L+R+Up. What differs from nfsmw-nx:
+- Core 3 while a debugger is attached: the XMA decoder leaves it (`StreamCore3`, switch_perf.cpp; `switch_stream_free_core3`
+  1 / 2 / 0). The game's mixer stays on it (off it, its block is copied while it is filled).
+- L+R+Up (`input_lr_up_profiler`) opens the base's own panels (`banjo_show_profiler`, profiler_overlay.h), which show
+  more than nfsmw-nx's (the game's waits), with its thread list and cores added. Size: `wc14_profiler_scale` (1.2).
+- `rex_profile.log` is written at log_level "info" as before (nfsmw-nx stopped it at "warn" too).
+- Look at on the console: the audio with and without a stream, and "[stream]" / "[window]" in rex_stderr.log.
+Not brought: `WholeHash3D`, `RENUT_PIN_HOT_CODE`, `nfsmw_tapados`, the updater.
+The list as it was read:
 - Switch Frame Tap (docs/switch-frame-tap.md there): the swapchain's images in one block of their own with ordinary memory each
   side (`makeIsolatedBlock`, plume_deko3d), `__nx_exception_ignoredebug = 1`, core 3 left free while a debugger is attached.
 - `nfsmw_shaders_en_ram` (banjo_renut_deko3d.cpp): the shader cache read whole at the start and written by its own thread.
