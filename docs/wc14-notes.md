@@ -409,6 +409,24 @@ normal camera at 60, the two fixed copies.
   pixels a frame in 19 draws (prueba 44), some 40 layers. To find out next: the order the cards are drawn in (nearest first
   would let the depth test reject the hidden ones; it is opaque with a clip and writes depth).
 
+**What the port never did: the base's per-game CPU data (audit of 2026-12-22, nothing built).** In prueba 49's match the
+game's cores 0-2 are full (all threads 311-329 %) and 78 % of the samples are recompiled code, the busiest function 3.6 %:
+only something that acts on all of it helps. These read the game's own data, and wc14's are empty since the port's start:
+
+| What | State here | Worth |
+| --- | --- | --- |
+| Memory predictor (docs/memory-predictor.md: `prefetch_ahead.txt`, `silent_stores.txt`) | no rules | Katamari on the console: main thread -28 %, all threads -17 %, at 1963 MHz; PGR4 less; at stock clocks not measured, expect less. Here 18 % of the match's samples stand at an instruction that uses a value loaded in the four before it (a rough count) |
+| `app/indirect_promotions.txt`, `indirect_no_cache.txt` | 0 of 95,815 sites | small: RexSiteFind + RexCallTarget 0.6 % of the samples |
+| `tools/hot_insns.py` (counted PC run) | none | small |
+| `app/config/hot_edges.txt`, `hot_functions.txt` | empty | small: PGO already gathers the hot code (half of the samples in two 2 MB stretches). From pgo-inplace: 3,160 edges, 11,435 functions; made, not put in |
+| CMake `SSASR_NO_AB` | OFF: the in-run A/B tests are in the renderer | small |
+
+All of them change the generated code or the renderer, so they go in before a PGO session, never after. The recordings come
+from PC runs (a `RENUT_MISS_CENSUS` build and an input_script into the match: no console test).
+Same PC run, for the minigame: the order the crowd cards are drawn in. Prueba 44: 656,098 zcull blocks passed and 227,025
+rejected for 38.2 M shaded pixels, so few cards are hidden when they come; nearest first could take most of those 18 ms.
+TU1 renames every function (a relink) and so loses the PGO profile and these addresses: done first, one PGO session serves all.
+
 **Phase 3: TU1** (measured above: a relink, every D3D hook paired). `tools/remap_addresses.py` for real, the ~45
 doubtful starts and the hooks' data constants by hand, overrides.toml's boundaries made again on the TU1 image, the
 DLL patches and `patch.big` (the runtime applies `default.xexp`; check the `.dllp` and the update data mount), a full
