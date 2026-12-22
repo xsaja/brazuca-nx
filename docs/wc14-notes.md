@@ -351,7 +351,7 @@ it (the runtime's loader applies it: "XEX patch applied successfully: base versi
   stadium UI archive, options.txt), identical in every disc's TU1.
 - The USA disc plus its TU1 gives a byte-identical image to ours plus ours: one TU1 build serves every disc.
 
-## Next: the phases (agreed with the user 2026-12-21; nothing started, the user says when)
+## Next: the phases (agreed with the user 2026-12-21; phases 1 and 2 started 2026-12-22)
 
 Standing rules: local commits only; ask before any build or codegen; few console tests, so changes go in bundles.
 
@@ -365,6 +365,14 @@ sees every call; post_codegen runs it with `--restore`), 984 (AddRef count from 
 Hydro Thunder's and Space Marine's game-specific ports unless off by default, PC/Ryujinx-only fixes. Method as the last
 sync (`docs/ultimate-sync.md`, `ult_port_sync.py --range`), wc14's own changes kept (frame limiter, Auto cap, cached
 level readbacks, localized_bulk).
+
+**Phase 1 done 2026-12-22** (branch `base-sync-987`, cbe583e1; full codegen and post_codegen afterwards). What differs
+from the plan above:
+- The draw-thread rounds (950/959) are in and on: they are generic and exact, each with its own switch
+  (`renut_host_round2/3/4`). The grouped setter writes were checked against the 2.0.21250 offsets.
+- Port 974 touched three copies here, not two: `sub_83046A60` as well (found by looking for raw stores of a vector's
+  bytes after its last write). After the new codegen the 433 files have none.
+- PR 5 as published does not compile (a missing parenthesis in `switch_perf.cpp`): fixed here.
 
 **Phase 2: one build for prueba 49.** Carries the sync, the cached level readbacks (1cf04379) and the Auto 60/30 cap
 (bb851d11, L3+R3 menu "Auto (60/30)"). Needs post_codegen at least (the copies), so not the plain incremental
