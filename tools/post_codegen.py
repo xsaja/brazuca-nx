@@ -595,6 +595,10 @@ def main():
     # after it (the pch gets its macros, the hot copies their sites). RENUT_CODEGEN_BATCH8=0: none; RENUT_CODEGEN_BATCH8_OFF=i310,i412:
     # these edits off; RENUT_CODEGEN_BATCH8=i310,i412: only these. Not a scratch or module run (they return above).
     run(tool('codegen_batch8.py'), '--gen', gen)
+    # wc14-nx (2026-12-22): the four-half float pack and unpack (vpkd3d128 / vupkd3d128 FLOAT16_4) in the vector unit on the Switch
+    # (tools/half4_neon.py; the animation code of the render thread). After batch 8, whose text it was tested on; it only puts an #if
+    # around statements that no step reads again. RENUT_HALF4_NEON=0: none.
+    run(tool('half4_neon.py'), '--gen', gen)
     config = open(os.path.join(APP, 'renut_config.toml'), encoding='utf-8').read()
     extras = [name for key, name in (('non_volatile_as_local', 'non-volatile locals'), ('non_argument_as_local', 'non-argument locals'),
                                      ('fp_mode_lookahead', 'fp mode lookahead'), ('div_inline', 'CPU rounds 1-3'))

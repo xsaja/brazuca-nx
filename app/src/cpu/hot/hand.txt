@@ -13,3 +13,5 @@
 8245B468 id=8216E370            # SetVertexShaderConstantF's writer (Bangai-O HD 8216E370, frameless); 0.9 % in the match
 82D44358 id=82759C98            # 4x4 matrix copy (Beautiful Katamari 82759C98)
 83905E08 exact=r1          # wc14-nx: the 65-tap resampling filter (audio thread); console prueba 28: 1.3 % of the busy samples, one chain of 68 multiply-adds per group
+8390C3F8 exact=r1          # wc14-nx (2026-12-22): the mixer's channel mix with a gain (audio thread; console prueba 49)
+8390C550 exact=r1          # wc14-nx (2026-12-22): the same with a ramped gain

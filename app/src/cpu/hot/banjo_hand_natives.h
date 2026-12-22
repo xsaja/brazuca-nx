@@ -101,7 +101,8 @@ enum : uint32_t {
   kBoxTest = 22,     // sub_82265C08
   kXlateMul = 23,    // sub_8223A970
   kAudioFir = 24,    // wc14-nx (2026-12-17): sub_83905E08, the 65-tap resampling filter
-  kNatives = 25
+  kAudioMix = 25,    // wc14-nx (2026-12-22): sub_8390C3F8 and sub_8390C550, the mixer's gain and ramped-gain mixes
+  kNatives = 26
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -3348,6 +3349,129 @@ template <class S>
   return audio_fir::Run(ctx, base, s);
 }
 }  // namespace n_83905E08
+
+// wc14-nx (2026-12-22; console prueba 49: the samples of sub_83927488, a tenth of the game's audio thread, fall on the
+// two loops below, inlined in its copy): the game's channel mixes. dst[i] = gain * src[i] + dst[i], big-endian floats:
+//   sub_8390C3F8 (r3 = dst, r4 = src, r6 = samples, f1 = gain): one gain;
+//   sub_8390C550 (r3 = dst, r4 = src, r7 = samples, f1 = gain, f2 = step): the first 64 samples with the gains
+//     f1 + i * f2 (four lanes f1, f1 + f2, 2 f2 + f1, 3 f2 + f1; vector k of a block k * (4 f2) + them; 8 * (4 f2) more
+//     each block), the rest with 64 f2 + f1.
+// The generated code reverses all 16 bytes of each vector (two or three instructions) and tests a store card at each of
+// the eight stores of a block. The lanes do not depend on each other, so here each float is byte-reversed where it
+// stands (rev32) and the destination's cards are marked once. The same operations on the same values, all of a block's
+// (128 bytes) loads before its stores as the original (the same bytes where the channels overlap); the red zone's
+// scratch as the original leaves it, and its flush modes. Declined: what the first does with its scalar loop (dst or src
+// not 128-byte aligned, a count that is no multiple of 64), a count its block loop would not end on, a misaligned
+// channel of the second, a range that is not one stretch, a channel over the red zone.
+// Scratch not reproduced (hand.txt): r3-r10, f11-f13, v0-v13. r1 ends as it came. Test: tools/tests/audio_mix_native_test.py.
+namespace audio_mix {
+
+[[gnu::always_inline]] inline simde__m128 LoadR(const uint8_t* p) {
+#if defined(__aarch64__)
+  return simde__m128_from_neon_f32(vreinterpretq_f32_u8(vrev32q_u8(vld1q_u8(p))));
+#else
+  return simde_mm_castsi128_ps(simde_mm_shuffle_epi8(simde_mm_loadu_si128((const simde__m128i*)p),
+                                                     simde_mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3)));
+#endif
+}
+[[gnu::always_inline]] inline void StoreR(uint8_t* p, simde__m128 v) {
+#if defined(__aarch64__)
+  vst1q_u8(p, vrev32q_u8(vreinterpretq_u8_f32(simde__m128_to_neon_f32(v))));
+#else
+  simde_mm_storeu_si128((simde__m128i*)p,
+                        simde_mm_shuffle_epi8(simde_mm_castps_si128(v), simde_mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6,
+                                                                                         7, 0, 1, 2, 3)));
+#endif
+}
+// One block of 32 samples: vector k with the gain g(k).
+template <class G>
+[[gnu::always_inline]] inline void Block(uint8_t* d, const uint8_t* p, G&& g) {
+  __builtin_prefetch(p + 256);
+  __builtin_prefetch(p + 320);
+  __builtin_prefetch(d + 256, 1);
+  __builtin_prefetch(d + 320, 1);
+  simde__m128 a[8], b[8];
+  for (uint32_t k = 0; k < 8; ++k) a[k] = LoadR(p + 16 * k);
+  for (uint32_t k = 0; k < 8; ++k) b[k] = LoadR(d + 16 * k);
+  for (uint32_t k = 0; k < 8; ++k) b[k] = REX_VMADDFP(g(k), a[k], b[k]);
+  for (uint32_t k = 0; k < 8; ++k) StoreR(d + 16 * k, b[k]);
+}
+[[gnu::always_inline]] inline bool Covered(uint32_t sp, uint32_t zone, uint32_t dst, uint32_t src, uint32_t bytes) {
+  return sp >= 0x10000u && (sp & 15u) == 0 && detail::Straight(sp - zone, zone) && detail::Straight(dst, bytes) &&
+         detail::Straight(src, bytes) && !audio_filter::Overlap(dst, bytes, sp - zone, zone) &&
+         !audio_filter::Overlap(src, bytes, sp - zone, zone);
+}
+
+template <class S>
+[[gnu::always_inline]] inline bool Gain(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  if (!On(kAudioMix)) [[unlikely]] return false;
+  const uint32_t sp = ctx.r1.u32, dst = ctx.r3.u32, src = ctx.r4.u32, count = ctx.r6.u32, bytes = count << 2;
+  if (((dst | src) & 127u) || (count & 63u) || count == 0 || count > 0x10000u || !Covered(sp, 48, dst, src, bytes))
+    [[unlikely]] return false;
+  s.Hand(kAudioMix, count);
+  const float gain = float(ctx.f1.f64);
+  if (!s.Note(sp - 48u, 16)) [[unlikely]] return true;
+  for (uint32_t k = 0; k < 4; ++k) audio_filter::StoreF(::banjo::hot::Raw(base, sp - 48u) + 4 * k, gain);
+  ctx.fpscr.enableFlushMode();
+  if (!s.Note(dst, bytes)) [[unlikely]] return true;
+  ::banjo::hot::Card(base, dst, bytes);
+  uint8_t* d = ::banjo::hot::Raw(base, dst);
+  const uint8_t* p = ::banjo::hot::Raw(base, src);
+  const simde__m128 g = simde_mm_set1_ps(gain);
+  for (const uint8_t* const end = p + bytes; p != end; p += 128, d += 128) Block(d, p, [&](uint32_t) { return g; });
+  return true;
+}
+
+template <class S>
+[[gnu::always_inline]] inline bool Ramp(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
+  if (!On(kAudioMix)) [[unlikely]] return false;
+  const uint32_t sp = ctx.r1.u32, dst = ctx.r3.u32, src = ctx.r4.u32, count = ctx.r7.u32, bytes = (count << 2) & ~15u;
+  if (((dst | src) & 15u) || (bytes & 127u) || bytes < 384u || count > 0x10000u || !Covered(sp, 80, dst, src, bytes))
+    [[unlikely]] return false;
+  s.Hand(kAudioMix, count);
+  ctx.fpscr.disableFlushMode();
+  const double from = ctx.f1.f64, by = ctx.f2.f64;
+  const float by4 = float(by) * 4.0f, last = float(REX_FMADDS(by, 64.0, from));
+  alignas(16) float g0[4] = {float(from), float(from) + float(by), float(REX_FMADDS(by, 2.0, from)),
+                             float(REX_FMADDS(by, 3.0, from))};
+  if (!s.Note(sp - 80u, 32)) [[unlikely]] return true;
+  uint8_t* const zone = ::banjo::hot::Raw(base, sp - 80u);
+  for (uint32_t k = 0; k < 4; ++k) {
+    audio_filter::StoreF(zone + 4 * k, by4);
+    audio_filter::StoreF(zone + 16 + 4 * k, last);
+  }
+  ctx.fpscr.enableFlushMode();
+  if (!s.Note(dst, bytes)) [[unlikely]] return true;
+  ::banjo::hot::Card(base, dst, bytes);
+  uint8_t* d = ::banjo::hot::Raw(base, dst);
+  const uint8_t* p = ::banjo::hot::Raw(base, src);
+  const uint8_t* const end = p + bytes;
+  simde__m128 g = simde_mm_load_ps(g0);
+  const simde__m128 step = simde_mm_set1_ps(by4);
+  for (uint32_t block = 0; block < 2; ++block, p += 128, d += 128) {
+    Block(d, p, [&](uint32_t k) { return k ? REX_VMADDFP(simde_mm_set1_ps(float(k)), step, g) : g; });
+    g = REX_VMADDFP(simde_mm_set1_ps(8.0f), step, g);
+  }
+  g = simde_mm_set1_ps(last);
+  for (; p != end; p += 128, d += 128) Block(d, p, [&](uint32_t) { return g; });
+  return true;
+}
+
+}  // namespace audio_mix
+
+namespace n_8390C3F8 {
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
+  return audio_mix::Gain(ctx, base, s);
+}
+}  // namespace n_8390C3F8
+
+namespace n_8390C550 {
+template <class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
+  return audio_mix::Ramp(ctx, base, s);
+}
+}  // namespace n_8390C550
 
 }  // namespace banjo::hand
 

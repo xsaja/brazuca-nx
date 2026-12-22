@@ -388,6 +388,27 @@ normal camera at 60, the two fixed copies.
   queued.cpp (QueueDraw, MarkedDelta, CaptureDelta...), 12 + 2 of d3d_native_state.cpp (changed + new). The next PGO
   session gives them one.
 
+**Prueba 49 (2026-12-22, the log read):** wide shots of the pro camera from 23-43 fps to a steady 30 (render thread 14.4 to
+8.7 ms a frame); a match at 56-60 fps; the pre-match minigame 25 fps, GPU ~39-43 ms a frame. No crash. Two faults:
+- It stayed at 30 after the pro camera: Auto's load rule dropped six times at the normal camera, and the return from the
+  game's own interval asked for a 17.5 ms mean. In every wide shot the game itself asks for interval 2.
+- Commentary in English with Spanish texts: the game's own `CommentaryLanguage`, kept in the settings save of the old disc.
+  Changed in the game's audio settings.
+
+**Written for prueba 50 (2026-12-22; not built, needs post_codegen: the copies and the generated text change):**
+- Auto cap: `wc14_auto_cap_drop_ms` 0 (no drop by load), back to 60 at the frame the game's interval is 1 again.
+- `wc14_hand_audio_mix`: natives of the mixer's gain mix (sub_8390C3F8) and ramped mix (sub_8390C550), the loops inside
+  sub_83927488 (10 % of the audio thread). `wc14_hand_audio_fir` (sub_83905E08, another 10 %) checked at last and on in the
+  SD's toml. tools/tests/audio_mix_native_test.py: the generated originals against the natives, bit for bit.
+- tools/half4_neon.py (`REX_HALF4_NEON`): the four-half pack and unpack in the vector unit, 46 + 33 sites in the text and its
+  copies, all in the animation code (sub_825A5040, 2.4 % of the match's samples: 3,396 to 2,756 bytes; sub_825A38B0 and
+  sub_825A3A10 43 % and 25 % smaller). tools/tests/half4_neon_test.py: every half and every float.
+- Left as they are: sub_8392CC48 (the compressor: log / exp and a branch per sample, its time spread over 33 KB),
+  sub_829534F8.
+- The minigame: the crowd cards' pixel shader (3AAF2F6DFC8A4EA1) is one fetch and a clip already; the cost is 38 M shaded
+  pixels a frame in 19 draws (prueba 44), some 40 layers. To find out next: the order the cards are drawn in (nearest first
+  would let the depth test reject the hidden ones; it is opaque with a clip and writes depth).
+
 **Phase 3: TU1** (measured above: a relink, every D3D hook paired). `tools/remap_addresses.py` for real, the ~45
 doubtful starts and the hooks' data constants by hand, overrides.toml's boundaries made again on the TU1 image, the
 DLL patches and `patch.big` (the runtime applies `default.xexp`; check the `.dllp` and the update data mount), a full

@@ -148,17 +148,21 @@ std::atomic<int> g_renut_lsfg_hold_fps{0};
 // wc14-nx (2026-12-19): frame_cap "Auto" (the user: as the official Legacy editions on the Switch, gameplay at 60, the
 // cutscenes and the heavy shots, the pro camera's and a free kick's views of the stands, locked to 30). 30 when:
 //  - the game asks for a presentation interval of 2 or more (renutNoteFrameInterval: its cutscenes and menus), or
-//  - the game cannot hold 60: the last 30 frames' mean own time (from the last release to this call, the limiter's wait
-//    left out) over wc14_auto_cap_drop_ms. The pro camera's wide shots of the stands in console prueba 48: ~1,250
+//  - with wc14_auto_cap_drop_ms set (off since 2026-12-22, below), the game cannot hold 60: the last 30 frames' mean own
+//    time (from the last release to this call, the limiter's wait left out) over it. The pro camera's wide shots of the stands in console prueba 48: ~1,250
 //    draws a frame against ~530, 34-36 fps (28 ms frames) for minutes. A normal match there: 59 fps, frames of 7 to 35
 //    ms around a mean of ~17 (frame_cap_catch_up evens them out), so the test is on the mean, not on single frames.
-// Back to 60 once the interval is 1 again and, for a drop by load, after wc14_auto_cap_hold_s at 30 with the last 60
+// Console prueba 49: in every wide shot (over 800 draws) the game itself asked for interval 2, and the load test's six
+// drops of the match were all at the normal camera (400-527 draws), 29 s at 30 that should have been at 60; and the return
+// asked a mean under 17.5 ms after the game's own interval too, so the match stayed at 30 after a pro camera shot. So the
+// load test is off by default, and the end of the game's interval 2 is the return, at that frame.
+// Back to 60 once the interval is 1 again; after a drop by load, after wc14_auto_cap_hold_s at 30 with the last 60
 // frames' mean own time under wc14_auto_cap_return_ms. A drop again within 2 s of a return doubles the hold (at most 8x),
 // back to 1x after 30 s at 60. A 30 fps frame is two refreshes: no tearing, even pacing (frame_cap_catch_up keeps its
 // schedule across the switch).
-REXCVAR_DEFINE_DOUBLE(wc14_auto_cap_drop_ms, 20.0, "wc14-nx/Pacing",
+REXCVAR_DEFINE_DOUBLE(wc14_auto_cap_drop_ms, 0.0, "wc14-nx/Pacing",
                       "frame_cap \"Auto\": the last 30 frames' mean time (the limiter's wait left out) over this locks "
-                      "the game to 30 (20 ms: under 50 fps)")
+                      "the game to 30 (20 ms: under 50 fps). 0: only the game's presentation interval does")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_DOUBLE(wc14_auto_cap_return_ms, 17.5, "wc14-nx/Pacing",
                       "frame_cap \"Auto\": back to 60 when the last 60 frames' mean time (the limiter's wait left out) is "
@@ -206,7 +210,7 @@ int AutoCapDecide(double own_ms, uint64_t now_ns) {
     if (a.high_since_ns && now_ns - a.high_since_ns > 30'000'000'000ull)
       a.hold_scale = 1;
     const double mean30 = a.work_count >= 30 ? mean_of_last(30) : 0.0;
-    const bool load = mean30 > drop_ms;
+    const bool load = drop_ms > 0.0 && mean30 > drop_ms;
     if (wants_30 || load) {
       if (load && !wants_30 && a.high_since_ns && now_ns - a.high_since_ns < 2'000'000'000ull)
         a.hold_scale = std::min(8, a.hold_scale * 2);  // dropped again right after a return
@@ -224,8 +228,8 @@ int AutoCapDecide(double own_ms, uint64_t now_ns) {
       a.low_since_ns = now_ns;  // the hold counts from the end of the game's request
     } else {
       const double mean = mean_of_last(a.work_count);
-      const uint64_t hold = a.by_interval ? 0 : hold_ns * uint64_t(a.hold_scale);
-      if (now_ns - a.low_since_ns >= hold && a.work_count == 60 && mean < return_ms) {
+      const uint64_t hold = hold_ns * uint64_t(a.hold_scale);
+      if (a.by_interval || (now_ns - a.low_since_ns >= hold && a.work_count == 60 && mean < return_ms)) {
         a.low = false;
         a.by_interval = false;
         a.work_count = 0;  // the next drop is judged on frames made at 60
