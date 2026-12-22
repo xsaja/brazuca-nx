@@ -380,6 +380,14 @@ from the plan above:
 `isos para revisar/para la SD/` on the SD. Check: no regressions, the pro camera and free kicks at a steady 30, the
 normal camera at 60, the two fixed copies.
 
+**Phase 2 built 2026-12-22 04:23** (`switch-pgo-use/renut.nro`, session 47's profile; not run on the console yet).
+- The USA disc is extracted for the SD (`isos para revisar/para la SD/switch/wc14-nx/game_root`). Its `.fxo` files differ
+  from ours in padding after the parameter names only: its 455 shaders have the hashes the NRO carries, none missing.
+- `pgo_profile_check.py` says LOST for the renderer's files; it counts "source locations have changed", where GCC still
+  uses the counts. Really without a profile: 6 + 9 functions of textures.cpp, 4 + 1 of render/draw.cpp, 16 + 6 of
+  queued.cpp (QueueDraw, MarkedDelta, CaptureDelta...), 12 + 2 of d3d_native_state.cpp (changed + new). The next PGO
+  session gives them one.
+
 **Phase 3: TU1** (measured above: a relink, every D3D hook paired). `tools/remap_addresses.py` for real, the ~45
 doubtful starts and the hooks' data constants by hand, overrides.toml's boundaries made again on the TU1 image, the
 DLL patches and `patch.big` (the runtime applies `default.xexp`; check the `.dllp` and the update data mount), a full
