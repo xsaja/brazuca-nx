@@ -52,6 +52,7 @@
 #include "renut_engine/gpu/guest/command_buffers.h"
 #include "renut_engine/gpu/d3d/d3d.h"
 #include "renut_engine/gpu/d3d/d3d_native.h"
+#include "renut_engine/gpu/d3d/auto_front_buffer_rule.h"  // port 951
 #include "renut_engine/gpu/render/draw.h"
 #include "renut_engine/gpu/guest/guest_memory.h"
 #include "renut_engine/gpu/guest/guest_records.h"
@@ -71,6 +72,14 @@ void renutFrameLimit();  // katamari_keys.cpp: the player's frame_cap
 void renutSetPresentationInterval(uint32_t interval);  // katamari_keys.cpp (pgr3-nx): frame_cap "Game"
 void renutNoteFrameInterval(uint32_t interval);  // wc14_keys.cpp (wc14-nx, 2026-12-19): frame_cap "Auto"
 extern std::atomic<uint64_t> g_banjo_game_frames;  // katamari_keys.cpp: game frames swapped (D3DDevice_Swap_hook)
+
+// Port 951 (hydro-thunder-nx, 2026-12-16): see InitializePresentationParameters. Closer to the Xbox 360 (the front buffer the game asks
+// for), and a game that disables it never reaches it, so on.
+REXCVAR_DEFINE_BOOL(renut_auto_front_buffer, true, "Renut",
+                    "A game whose presentation parameters leave DisableAutoFrontBuffer clear gets the automatic front buffer "
+                    "(a texture of the back buffer's size D3DDevice_Present resolves into). false: none, the device logs it "
+                    "and goes on as before (such a game shows nothing)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 // Port 169 (from fnxf_xiii): see D3DDevice_Swap_hook. Accuracy, so off by default.
 REXCVAR_DEFINE_BOOL(banjo_renut_scaler_crop, false, "Banjo/Enhancements",
@@ -360,8 +369,24 @@ bool InitializePresentationParameters(native::Device d, u32 parameters_va) {
   d.SetW(0x55C4, u32(i64(float(mode.refresh_rate) + 0.5f)));  // katamari-nx: 0x5434->0x5418
   d.SetW(0x55BC, u32(mode.display_height));  // katamari-nx: 0x542C->0x5410
 
-  if (!p[15])  // DisableAutoFrontBuffer
-    RGPU_ERROR("InitializePresentationParameters: an automatic front buffer is not supported");
+  // Port 951 (hydro-thunder-nx): a game that does not disable the automatic front buffer gets one (renut_auto_front_buffer).
+  switch (native::AutoFrontBufferRule(REXCVAR_GET(renut_auto_front_buffer), p[15], width, height)) {
+    case native::AutoFrontBufferAction::kNone:
+      break;
+    case native::AutoFrontBufferAction::kMake: {
+      const u32 front = native::CreateTexture(width, height, 1, 1, 0, front_format, 0, 3);
+      if (front)
+        d.SetW(native::off::AutoFrontBuffer, front);
+      else  // no memory for it: the device goes on without one, as before this port
+        RGPU_ERROR("InitializePresentationParameters: CreateTexture(AutoFrontBuffer) failed ({}x{} fmt={:#x})", u32(width),
+                   u32(height), front_format);
+      break;
+    }
+    case native::AutoFrontBufferAction::kSkipped:
+      RGPU_ERROR("InitializePresentationParameters: an automatic front buffer is not made (renut_auto_front_buffer off, or {}x{})",
+                 u32(width), u32(height));
+      break;
+  }
   if (!p[14]) {  // DisableAutoBackBuffer
     const u32 surface = native::CreateSurface(width, height, back_format, multisample, 0);
     if (!surface)
@@ -1069,6 +1094,7 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
     renutNoteFrameInterval(d.W(0x36B0));
   renut::frame_stats::OnGameFrame();
   native::HeaderSeqFrame();  // pgr4-nx (2026-12-10, A/B 598): the setters' header sequence, a frame on
+  native::RefSeqFrame();     // renut-ultimate (2026-12-18, A/B 701 / 703): the refcount sequence and switches
   // blur-nx (2026-11-17): the game frames the captures' video waits on (banjo_video_s) and the D3D census reads, counted
   // here rather than in the Present hook (hooks/draw.cpp, which ends in this hook through native::Swap): Blur swaps
   // without Present, so the count stayed 0 and the video never got its first frame (no file in any Ryujinx run).
@@ -1139,8 +1165,11 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
     }
     // The front buffer is the texture the game resolved the frame into.
     Video::NotePresentingSwap(swap_ordinal);  // banjo-nx (2026-10-20): the probe's "input -> GPU done"
-    banjo::display_sync::HoldPresentForCadence(swap_ordinal);  // port 697 (street12_present_two_refreshes, off): even 30 fps steps
-    Video::Present(image.texture ? &image : nullptr);
+    // Port 957 (street12_present_after_submit, off): the hold is made inside the present, after the submit, where the image is queued.
+    static const bool hold_at_queue = banjo::display_sync::HoldPresentAtQueue();
+    if (!hold_at_queue)
+      banjo::display_sync::HoldPresentForCadence(swap_ordinal);  // port 697 (street12_present_two_refreshes, off): even 30 fps steps
+    Video::Present(image.texture ? &image : nullptr, hold_at_queue ? swap_ordinal : 0);
     if (after) {
       rex::latency::NotePresented(swap_ordinal);  // banjo-nx (2026-10-19, input latency)
       banjo::display_sync::NotePresented(swap_ordinal);  // banjo-nx (2026-10-19, latency batch 3)
@@ -1192,7 +1221,12 @@ void D3DDevice_InsertCallback_hook(u32 device, u32 /*type*/, u32 callback, u32 c
 // Device queries, thread ownership, presentation state
 // ---------------------------------------------------------------------------
 
-constexpr u32 kDeviceOffsetReferenceCount = 0x3C;
+// Port 984 (tabletennis-nx, 2026-12-19): from the struct, so AddRef and Release (which reads d3d::Device) never disagree.
+// Ports whose d3d.h has XDK 2135's device head (m_ReferenceCount at +0x0C: Table Tennis, Ridge Racer 6, PGR3) kept
+// 0x3C here: every hooked AddRef missed the count and the next Release took the last-release path mid-game
+// (UninitializeDevice: Table Tennis's character select crashed). The base's own value stays 0x3C (d3d.h asserts it).
+constexpr u32 kDeviceOffsetReferenceCount = offsetof(d3d::Device, m_ReferenceCount);
+static_assert(kDeviceOffsetReferenceCount == 0x3C, "wc14: XDK 2.0.21250's device head");
 constexpr u32 kDeviceOffsetOwnerThread = 0x2B08;  // wc14-nx: 0x2A88->0x2B08 (XDK 2.0.21250, asura-nx 20871 value checked on this game)
 constexpr u32 kDeviceCapsVa = 0x8201AA60;  // N&B's constant D3DCAPS9 (katamari-nx: 0x82161B30->0x820FC1F8)  // wc14-nx: 0x820FC1F8->0x8201AA60 (GetDeviceCaps 8244F8F8 copies 304 bytes from it)
 constexpr u32 kDeviceCapsSize = 0x130;
