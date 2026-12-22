@@ -11,3 +11,7 @@
 # audio decode (EA's 6-channel track), not yet read.
 839024B0 the audio thread's top function in the intro (closure: 839018A0)
 83900E68 the audio thread's second function in the intro
+# The mixer's two gain mixes (hand natives, prueba 50): without a line here their natives ran only inside their callers'
+# copies, and 8 calls (7 of the generated code) went to the slow version (localize_native.py's warning, 2026-12-22).
+8390C550 the mixer's channel mix with a gain (hand-written native, wc14_hand_audio_mix; audio thread)
+8390C6A8 the mixer's channel mix with a ramped gain (hand-written native, wc14_hand_audio_mix; audio thread)

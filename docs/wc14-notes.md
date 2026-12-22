@@ -433,7 +433,7 @@ DLL patches and `patch.big` (the runtime applies `default.xexp`; check the `.dll
 codegen + post_codegen, a new machine-copies list, then prueba 50 (PGO session) and prueba 51 (the PGO build). One
 NRO for every disc (USA + TU1 == ours + TU1).
 
-**Phase 3 started 2026-12-22, branch `tu1` (nothing generated, built or run).** Every address the port uses is moved to TU1:
+**Phase 3 started 2026-12-22, branch `tu1` (code generated; not built, not run).** Every address the port uses is moved to TU1:
 - Two new tools read the two images alone: `tools/remap_by_image.py` (the code at the address) and `tools/remap_by_refs.py`
   (who points to it or builds it). They agree on over 1,100 addresses. map_functions.py is wrong in some rows of twin
   functions (a few of 500 checked).
@@ -449,10 +449,19 @@ NRO for every disc (USA + TU1 == ours + TU1).
   `patch.bh`). The game opens `Update:\patch.big` itself; the runtime finds the modules' `.dllp` there.
 - The SD's wc14.toml at that build: `8396BC10` -> `8396BE50` (twice), `838D2B40` -> `838D2A98`.
 
-Left for the code generation: `default.xexp` beside the `default.xex` it reads (and the `.dllp`; `app/assets` is the user's game
-folder: use a copy or ask); the two DLLs' own addresses (`config/dll_*.toml`: they need the patched DLL images); the
-non_argument audit (tools/non_argument_audit.py --noreturn=839E7D10) and read_before_write.py on TU1's code; the gap and pointer
-tools; tools/tests/audio_mix_native_test.py (already at TU1's addresses, so it needs TU1's app/generated).
+**TU1's code generated 2026-12-22.** Source: `app/assets_tu1` (ignored by git: copies of the xex / xexp and the DLLs with their
+`.dllp`; the configs' `file_path` names it). 114,790 functions or so (base 114,846).
+- 11 functions of TU1's own declared (3 unresolved branches, 3 vcall thunks, 3 by pointer, 2 gap sweep) and 5 in powdllzf; the
+  sweeps, run again, find nothing new (0x82CE0004 is a constant). 0x8363F800 taken out: it cut a function in two.
+- The DLLs' 19 addresses paired by their words, and by the pointers that name them.
+- Clean: override_labels_check 0 of 833, switch_check (0 truncated / wrong / missed), read_before_write (nothing the base does
+  not have), non_argument audit 174, all in the keep list, audio_mix_native_test OK.
+- post_codegen: 88 min (54 to step 76, 35 after). `out/post76` is the tree after step 76: a change of hand.txt / localized*.txt
+  only needs `cp -rp out/post76 app/generated` and `RENUT_POST_FRESH=1 RENUT_POST_FROM=77`. Not valid after a new codegen.
+- The two mixer natives needed a localized.txt line: 8 calls went to the slow version (also true on base-sync-987).
+- Switch syntax check without the precompiled header (the one in app/out is the base's: stale, errors of redefinition): 13 of 13 hot
+  copy files and 10 of the generated ones. The build must make its precompiled header again.
+- The base's trees are `app/generated*_base` and `out/images_base`: rename them back to build base-sync-987.
 
 **From nfsmw-nx 2.0.0-2.0.2 (read 2026-12-22; github.com/StevensND/nfsmw-nx, GPL-3.0, on the same base).**
 Written on `tu1` 2026-12-22, syntax-checked with the Switch compiler, never built nor run on a console:
