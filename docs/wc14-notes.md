@@ -433,6 +433,26 @@ DLL patches and `patch.big` (the runtime applies `default.xexp`; check the `.dll
 codegen + post_codegen, a new machine-copies list, then prueba 50 (PGO session) and prueba 51 (the PGO build). One
 NRO for every disc (USA + TU1 == ours + TU1).
 
+**Phase 3 started 2026-12-22, branch `tu1` (nothing generated, built or run).** Every address the port uses is moved to TU1:
+- Two new tools read the two images alone: `tools/remap_by_image.py` (the code at the address) and `tools/remap_by_refs.py`
+  (who points to it or builds it). They agree on over 1,100 addresses. map_functions.py is wrong in some rows of twin
+  functions (a few of 500 checked).
+- Direct3D: the state tables are at 0x83BC4170 / 0x83BC4630 and give the 222 state hooks the addresses the map gives them;
+  878 functions compared, one word different (a compiler's table), no device field moved.
+- The functions the port replaces or enters by hand (memcpy, memset, memmove, state flush, matrix copy, the audio three,
+  limiter, crowd) are the same instruction for instruction but for data addresses.
+- `overrides.toml`: 823 entries placed, 33 commented out at its end (one-word gap pieces, and 0x8265DCA8 / 0x82F72320, which
+  a data pointer names: look at them first). `renut_config.toml`: 0x8243356C and 0x8243358C left with their old address.
+- Without `default.xexp` the start stops with the reason in the log (`RenutApp::CheckTitleUpdate`).
+- The SD: an `update` folder beside the NRO with the update's files as they are (`default.xexp`, `dlc/`, `patch.big`,
+  `patch.bh`). The game opens `Update:\patch.big` itself; the runtime finds the modules' `.dllp` there.
+- The SD's wc14.toml at that build: `8396BC10` -> `8396BE50` (twice), `838D2B40` -> `838D2A98`.
+
+Left for the code generation: `default.xexp` beside the `default.xex` it reads (and the `.dllp`; `app/assets` is the user's game
+folder: use a copy or ask); the two DLLs' own addresses (`config/dll_*.toml`: they need the patched DLL images); the
+non_argument audit (tools/non_argument_audit.py --noreturn=839E7D10) and read_before_write.py on TU1's code; the gap and pointer
+tools; tools/tests/audio_mix_native_test.py (already at TU1's addresses, so it needs TU1's app/generated).
+
 **Phase 4:** the pre-match minigame's GPU (crowd card fill, 34-42 ms a frame); the other discs on the console
 (Brazil, Europe without `eng_us_2.big`).
 

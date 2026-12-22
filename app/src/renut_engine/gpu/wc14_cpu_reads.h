@@ -66,7 +66,7 @@ inline void NoteResolve(uint32_t texture) {
   }
 }
 
-// wc14-nx (2026-12-13, the empty stands): the crowd's pixel sampler (sub_82FDD188) reads a resolved 256x256 surface by
+// wc14-nx (2026-12-13, the empty stands): the crowd's pixel sampler (sub_82FDDA58) reads a resolved 256x256 surface by
 // address, not through a texture lock. The game thread notes each k_8_8_8_8 level-0 resolve's physical extent and
 // texture header here, so a read by address finds the texture to write back (FindByRange). The last 64.
 struct RangeEntry {

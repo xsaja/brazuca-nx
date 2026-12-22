@@ -1,8 +1,8 @@
 // wc14-nx (2026-12-19, the user's console runs 42-46; docs/wc14-notes.md "The register diet", docs/wc14-reference-fixes.md
-// "The frame limiter"): the game's frame limiter sub_82366AB0(limiter r3, rate r4) as a host wait.
+// "The frame limiter"): the game's frame limiter sub_82359A38(limiter r3, rate r4) as a host wait.
 //
 // The game's code: deadline = limiter->start (u64 at +0) + limiter->frequency (u64 at +24) / rate (r4: 60, 40 or 200
-// at its three callers), then `while (mftb < deadline) { 256 x cctpl }`, then sub_82366A28(limiter) (the next frame's
+// at its three callers), then `while (mftb < deadline) { 256 x cctpl }`, then sub_823599B0(limiter) (the next frame's
 // start). Each cctpl (the Xenon's spin hint) is rex_spin_hint -> rex::thread::MaybeYield, and on the Switch a thread
 // that yields more than 16 times within 20 us each sleeps switch_yield_backoff_us (100 us, about a millisecond on the
 // console) per yield from then on: one round of 256 hints between two reads of the time base could sleep for several
@@ -11,7 +11,7 @@
 //
 // Here: the same deadline from the same words, the guest clock read as mftb reads it (rex::chrono::ReadGuestClock), a
 // kernel sleep until wc14_frame_limiter_margin_us before the deadline and short yields with a clock read after each
-// for the rest, then the same call of sub_82366A28. The guest sees the same memory writes (none here; sub_82366A28's
+// for the rest, then the same call of sub_823599B0. The guest sees the same memory writes (none here; sub_823599B0's
 // own) and leaves no earlier than the game's code would; only the overshoot is gone. A rate of 0 or less (the
 // original's trap) runs the original.
 #include <rex/chrono/clock.h>
@@ -32,7 +32,7 @@
 #endif
 
 REXCVAR_DEFINE_BOOL(wc14_frame_limiter_host_wait, true, "wc14-nx/Pacing",
-                    "The game's frame limiter (sub_82366AB0) waits with a kernel sleep to its deadline instead of its "
+                    "The game's frame limiter (sub_82359A38) waits with a kernel sleep to its deadline instead of its "
                     "spin of 256 yields between clock reads (which the Switch's yield backoff turns into sleeps past "
                     "the deadline). Same deadline. false: the game's code");
 REXCVAR_DEFINE_INT32(wc14_frame_limiter_margin_us, 500, "wc14-nx/Pacing",
@@ -40,8 +40,8 @@ REXCVAR_DEFINE_INT32(wc14_frame_limiter_margin_us, 500, "wc14-nx/Pacing",
                      "short yields with a clock read after each cover the rest (0-5000)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
-REX_EXTERN(__imp__sub_82366AB0);
-REX_EXTERN(__imp__sub_82366A28);
+REX_EXTERN(__imp__sub_82359A38);
+REX_EXTERN(__imp__sub_823599B0);
 
 namespace {
 uint64_t LoadGuestU64(uint8_t *base, uint32_t address) {
@@ -64,11 +64,11 @@ void SleepNs(int64_t ns) {
 std::atomic<uint64_t> g_calls{0}, g_waited{0}, g_late{0};
 }  // namespace
 
-REX_HOOK_RAW(sub_82366AB0) {
+REX_HOOK_RAW(sub_82359A38) {
   static const bool on = REXCVAR_GET(wc14_frame_limiter_host_wait);
   const int32_t rate = ctx.r4.s32;
   if (!on || rate <= 0) {
-    __imp__sub_82366AB0(ctx, base);
+    __imp__sub_82359A38(ctx, base);
     return;
   }
   const uint32_t limiter = ctx.r3.u32;
@@ -96,10 +96,10 @@ REX_HOOK_RAW(sub_82366AB0) {
     REXLOG_INFO("[wc14] frame limiter (wc14_frame_limiter_host_wait): call {}, rate {}, {} waited, {} came in late "
                 "(over 1 ms)", calls, rate, g_waited.load(std::memory_order_relaxed),
                 g_late.load(std::memory_order_relaxed));
-  // The original's volatile registers at its call of sub_82366A28 (r8 the rate; r10 the time base read; r11 the
+  // The original's volatile registers at its call of sub_823599B0 (r8 the rate; r10 the time base read; r11 the
   // deadline); r3 is still the limiter.
   ctx.r8.s64 = rate;
   ctx.r10.s64 = now;
   ctx.r11.s64 = deadline;
-  __imp__sub_82366A28(ctx, base);
+  __imp__sub_823599B0(ctx, base);
 }

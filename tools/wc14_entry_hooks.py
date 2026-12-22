@@ -2,8 +2,8 @@
 """wc14-nx (2026-12-08, wc14_cpu_reads_resolves; docs/wc14-reference-fixes.md): a call at the entry of three generated
 functions, before their body, to wc14_before_gpu_read (app/src/renut_engine/gpu/d3d/hooks/draw.cpp).
 
-The game reads on the CPU what it resolved on the GPU in its memcpy (sub_82431150), XGUntileSurface (sub_8242FE00) and
-the crowd's pixel sampler (sub_82FDD188). A hook would do (rex/hook.h), but the memcpy is called directly from 5,300
+The game reads on the CPU what it resolved on the GPU in its memcpy (sub_824318B0), XGUntileSurface (sub_82430098) and
+the crowd's pixel sampler (sub_82FDDA58). A hook would do (rex/hook.h), but the memcpy is called directly from 5,300
 places in 415 generated files (tools/direct_calls.py makes calls to an unhooked function direct): hooking it would
 rebuild nearly all of them. The call inside the body rebuilds one file each, and every way in (direct, indirect, an
 inlined copy made after this step) passes it.
@@ -26,9 +26,9 @@ DECL = ('extern "C" void wc14_before_gpu_read(uint32_t kind, uint32_t a, uint32_
         + MARK)
 # address -> the call's arguments (render/draw.cpp's ReadBackResolvesForCpu and wc14_before_gpu_read say what they are)
 HOOKS = {
-    '82431150': '0, ctx.r4.u32, ctx.r5.u32, 0, 0',                     # memcpy(r3 dest, r4 source, r5 length)
-    '8242FE00': '1, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r10.u32',  # XGUntileSurface: r6 source, r7 x r8, r10 pitch
-    '82FDD188': '2, ctx.r4.u32, 0, 0, 0',                              # the crowd sampler: r4 the surface record
+    '824318B0': '0, ctx.r4.u32, ctx.r5.u32, 0, 0',                     # memcpy(r3 dest, r4 source, r5 length)
+    '82430098': '1, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.r10.u32',  # XGUntileSurface: r6 source, r7 x r8, r10 pitch
+    '82FDDA58': '2, ctx.r4.u32, 0, 0, 0',                              # the crowd sampler: r4 the surface record
 }
 
 
@@ -61,7 +61,7 @@ def main():
                 sys.exit('wc14_entry_hooks: sub_%s in %s does not start with REX_FUNC_PROLOGUE()' % (addr, path))
             # The memcpy runs very often: the call only for a source in a physical view (heap memory is below
             # 0x7F000000; wc14_before_gpu_read would leave it at once too).
-            guard = 'if (ctx.r4.u32 >= 0x7F000000u) ' if addr == '82431150' else ''
+            guard = 'if (ctx.r4.u32 >= 0x7F000000u) ' if addr == '824318B0' else ''
             call = '\t%swc14_before_gpu_read(%s);  %s' % (guard, HOOKS[addr], MARK)
             out += [line, lines[i + 1]]
             i += 2

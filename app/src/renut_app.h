@@ -407,6 +407,23 @@ public:
         renut::dlc::SetUserDataRoot(paths.user_data_root);  // the folder the DLC installer checks for installed ones
     }
 
+    // wc14-nx (2026-12-22): the recompiled code is title update 1's. The runtime applies the update's default.xexp from
+    // the update folder (user_module.cpp; the DLL modules' .dllp and patch.big are found there too). Without it the
+    // disc's own image would run under code that is not its own: the reason in the log, and no game folder, which stops
+    // the start (ReXApp::ConstructRuntime). Here and not in OnConfigurePaths, which runs before the log is open.
+    static rex::PathConfig CheckTitleUpdate(rex::PathConfig paths) {
+        if (paths.game_data_root.empty()) return paths;
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(paths.game_data_root / "default.xexp", ec)) return paths;
+        if (!paths.update_data_root.empty() &&
+            std::filesystem::is_regular_file(paths.update_data_root / "default.xexp", ec)) return paths;
+        REXLOG_ERROR("[title update] default.xexp not found in '{}' or '{}': this build needs title update 1 of the "
+                     "game. Put the update's files (default.xexp, dlc, patch.big, patch.bh) in a folder named update "
+                     "next to the program", paths.update_data_root.string(), paths.game_data_root.string());
+        paths.game_data_root.clear();
+        return paths;
+    }
+
 #if !REX_PLATFORM_SWITCH
     std::optional<rex::PathConfig> OnFinalizePaths(
         const rex::PathConfig& defaults,
@@ -425,11 +442,11 @@ public:
             // katamari-nx (2026-11-01): banjo_renderer = "emulated" creates no app dialogs (OnCreateDialogs), so no
             // wizard: the paths as given (the command line / the toml).
             renut::dlc::SetUserDataRoot(defaults.user_data_root);
-            return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));
+            return rex::ReXApp::OnFinalizePaths(CheckTitleUpdate(defaults), std::move(resume));
         }
         path_wizard_->Init(app_name_, defaults, [resume](rex::PathConfig resolved) {
             renut::dlc::SetUserDataRoot(resolved.user_data_root);
-            resume(resolved);
+            resume(CheckTitleUpdate(resolved));
             });
         return std::nullopt;
     }
@@ -439,7 +456,7 @@ public:
         std::function<void(rex::PathConfig)> resume) override
     {
         StartRenutRenderer();
-        return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));
+        return rex::ReXApp::OnFinalizePaths(CheckTitleUpdate(defaults), std::move(resume));
     }
 #endif
 

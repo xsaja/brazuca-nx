@@ -17,20 +17,20 @@
 #   0x8279B3D8 from 0x82F73818 (a jump-table thunk): after `bctr`; `lis r11,0x83CC; addi r3,r11,-4936; blr` (returns a
 #               global's address).
 #   0x8247DFA8 from 0x82F73910 (a jump-table thunk): after `b 0x8247D3A8`; `lwz r3,36(r3); b 0x8247D448`.
-"0x830A2900" = { }
-"0x8249E668" = { }
-"0x824F7C98" = { }
-"0x83191CE8" = { }
-"0x837B3F98" = { }
-"0x824ACD10" = { }
-"0x82482CA8" = { }
-"0x8279B3D8" = { }
-"0x8247DFA8" = { }
+"0x830A2CE8" = { }
+"0x8249EA38" = { }
+"0x824F7D38" = { }
+"0x831926A0" = { }
+"0x837B3C90" = { }
+"0x824AD050" = { }
+"0x82482FB8" = { }
+"0x8279BAF8" = { }
+"0x8247E2F8" = { }
 # Second codegen (2026-12-05): "Unresolved b target 0x83158E68" from 0x83158F84 (sub_83158F48), 0x83159008 (sub_83158F48)
 # and 0x831591AC (sub_831590D8). sub_83158DB8 is a dispatcher (a chain of `bdz` / `bne cr6`) that tail-jumps into its
 # siblings (sub_83158BC8, C48, CA0, D10, ED8, sub_83159070) and also branches to its own case body at 0x83158E68
 # (`b 0x83158E68` at 0x83158DFC and 0x83158E64, after `mr r4,r10`): `lwz r11,116(r4); stw r11,0(r5); lwz r11,2332(r3)
 # ... blr` at 0x83158ED0, reading r3-r5 only as arguments. The siblings jump there too. Declared a function of its own
 # (the branches become tail calls with the same effect) and sub_83158DB8 ends before it (no overlapping declarations).
-"0x83158DB8" = { end = 0x83158E68 }
-"0x83158E68" = { }
+"0x831596D0" = { end = 0x83159408 }
+"0x83159408" = { }

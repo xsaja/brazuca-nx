@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """wc14-nx (2026-12-22): the hand natives of the game's audio thread against the generated originals, on the PC, bit for bit:
-sub_8390C3F8 and sub_8390C550 (channel mix with a gain, with a ramped gain) and sub_83905E08 (the 65-tap resampling filter),
+sub_8390C550 and sub_8390C6A8 (channel mix with a gain, with a ramped gain) and sub_83905F60 (the 65-tap resampling filter),
 app/src/cpu/hot/banjo_hand_natives.h. The generated functions are taken from app/generated as they are and compiled with the
 native in one program (clang, the generated pch); random samples (denormals, infinities, NaNs and huge values among them),
 gains, counts, alignments and overlaps. Compared: every byte of the guest memory both may touch, r1, the flush mode, and that
@@ -12,7 +12,7 @@ import concurrent.futures as cf, glob, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace('\\', '/')
 CLANG = os.environ.get('CLANGXX') or 'C:/Program Files/LLVM/bin/clang++.exe'
-WANT = ('8390C3F8', '8390C550', '83905E08')
+WANT = ('8390C550', '8390C6A8', '83905F60')
 
 
 def originals():
@@ -96,7 +96,7 @@ int main() {
     c1 = c0;
     std::memcpy(before.data(), m, kSize);
     std::memset(g_base, 1, 0x100000);
-    which == 0 ? __imp__sub_8390C3F8(c0, g_base) : which == 1 ? __imp__sub_8390C550(c0, g_base) : __imp__sub_83905E08(c0, g_base);
+    which == 0 ? __imp__sub_8390C550(c0, g_base) : which == 1 ? __imp__sub_8390C6A8(c0, g_base) : __imp__sub_83905F60(c0, g_base);
     c0.fpscr.disableFlushModeUnconditional();
     std::memcpy(want.data(), m, kSize);
     uint8_t marked[0x20];
