@@ -577,11 +577,31 @@ a new profile. wc14.toml: the TU1 addresses, GPU and thread profiles on as in pr
   0x3B on cores 0-2, behind the game's threads, though it needs 0.5 % CPU. Share of the leader's stack samples in
   that wait: 7 % with the CPU under 200 %, 32 % at 200-300 %, 83 % above 300 %; late blocks 2 / 51 / 121. In the match
   windows with more of the wait, 141 late blocks against 102.
-- **Fix (toml only, not tested on the console yet):** `@8396BEB0=0x2D` in switch_thread_priorities, `@8396BEB0=0x8` in
+- **Fix (toml only; confirmed by run 52):** `@8396BEB0=0x2D` in switch_thread_priorities, `@8396BEB0=0x8` in
   switch_thread_cores.
 - **Priorities checked and left alone:** "Audio DSP" stays at 0x3A (silent gaps 13 -> 3.6 every 10 s from run 33 to 34;
   different builds and modes, so not a clean comparison). Main XThread stays at 0x3B (run 32 with 0x3A: 53 fps, 403 late
   blocks).
+
+### Console run 52 (2026-12-23): run 51's NRO with the helper's priority (toml only)
+
+7 minutes docked, stock clocks, no crash (the `rex_crash.log` in its folder is session 50's). Late audio blocks in the match:
+**122 -> 0 every 10 s**; the user hears it much better. The cause above is confirmed. fps and long frames as in run 51
+(58.8 mean, 2.7 % of the frames over 33 ms).
+- **Left:** bursts of silence in the game's own mix, 20-35 gaps in some 10 s windows and 1-3 in the others (mean 7.8, run 51 3.2).
+  The user heard "instruments" once, faintly. The bursts do not go with slow reads of the SD. Cause not known.
+
+### The motion curves' solver (2026-12-23, in the code, not in any NRO yet)
+
+- **Where the CPU goes in the match:** 69 % of the samples in game code stand at a load or a store; floating point 1-2 %. The
+  mappings are on 2 MB blocks already. A vector load behind narrower stores: 0.3 %. No general cure in either.
+- **sub_82950D78** solves for a point of a motion curve by Newton's method, always 20 rounds. Its loop, inlined in
+  sub_82953F70 (the first function of the match, on the two worker threads), is 1.5-1.6 % of all the CPU. Now it ends
+  when the result repeats (`tools/newton_exit.py`, `rex/ppc/fixed_point.h`): the same result bit for bit.
+- **Test:** `tools/tests/newton_exit_test.py`, 6 million calls, none different; 20 rounds -> 3.9 on made-up curves of plausible
+  size (not recorded from the game). Expected: about -1.2 % of all the CPU. Not measured on the console.
+- Looked at and left: sub_8240E788 (RefPack of the replay, level 9: a shorter search changes its output), sub_8392CDF8 (the audio
+  filters, each sample depends on the last), sub_825AFB18 (atan2, already in vectors).
 
 ## The black stands: the crowd is a resolve the CPU reads
 
