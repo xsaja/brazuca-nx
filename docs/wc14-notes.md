@@ -541,6 +541,22 @@ The list as it was read:
 folder with wc14.toml (TU1 addresses, GPU and thread profiles off) and `update/`. Its streams (`pgo/`) are for this generated
 code only: do not mix them with session 47's.
 
+### Console run 50 (2026-12-23): TU1 runs; a crash in the second half, found and fixed
+
+- First TU1 run on the console: starts, the patch applies (0.0.0.17 -> 0.0.1.17), the NRO's own shaders (952 KB) are used now.
+  Until run 49 the SD's `deko3d_glsl.bin` of December 7 (1039 KB) was read in their place: it goes first when it is there.
+- **The crash** (after 26 minutes, main thread, sub_823FA5A0 in sub_823FB468 <- sub_837DDB60, a pool of 4 KB blocks): the free
+  list's head held 0x00740800. The pop is `lwarx r8,0,r3; lwzx r6,r4,r8; stwcx. r6,0,r3`: the 360 refuses the store after any
+  write to the head, the generated compare-and-swap only when the value differs. A block popped, written to and pushed back by
+  other threads in between leaves the same value, and the "next" read from its data becomes the head (ABA).
+  Of the 1,089 lwarx / ldarx loops this is the only one that reads memory between the two. Not TU1's: the base has it too.
+- **Fix:** `sdk/include/rex/ppc/list_pop.h`, `tools/list_pop.py` (the last step, #118; 83 bodies): the next is read again between
+  ldaxr and stxr. `tools/tests/list_pop_test.py`: a PC model breaks the list with the compare and not with the reservation;
+  the Switch code is checked by its instructions. The PC build keeps the compare. Not run on a console yet.
+- **Profile:** the run's stream (26 min, menus and a first half) merged into `pgo-inplace` (849 files; session 47's is
+  `pgo-inplace-47`). The changed files compile with it without a mismatch (189, 206, hot_guest, shard 7).
+- Not tried in this run: the pro camera's way back to 60.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

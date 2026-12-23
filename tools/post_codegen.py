@@ -599,6 +599,9 @@ def main():
     # (tools/half4_neon.py; the animation code of the render thread). After batch 8, whose text it was tested on; it only puts an #if
     # around statements that no step reads again. RENUT_HALF4_NEON=0: none.
     run(tool('half4_neon.py'), '--gen', gen)
+    # wc14-nx (2026-12-23): the pop of the pools' lock-free list as one reservation, not a compare (ABA; console run 50 ended
+    # on it). Last: it takes the final text of the function and of its copies (tools/list_pop.py).
+    run(tool('list_pop.py'), '--gen', gen)
     config = open(os.path.join(APP, 'renut_config.toml'), encoding='utf-8').read()
     extras = [name for key, name in (('non_volatile_as_local', 'non-volatile locals'), ('non_argument_as_local', 'non-argument locals'),
                                      ('fp_mode_lookahead', 'fp mode lookahead'), ('div_inline', 'CPU rounds 1-3'))
