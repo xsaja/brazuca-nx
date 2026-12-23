@@ -562,6 +562,27 @@ code only: do not mix them with session 47's.
 `renut_prueba51.elf`), everything compiled again: ninja does not follow the .gcda files, so `ninja -t clean` before a build with
 a new profile. wc14.toml: the TU1 addresses, GPU and thread profiles on as in prueba 49, to compare.
 
+## Console run 51 (2026-12-23, docked, stock clocks, TU1)
+
+12 minutes, up to the start of the second half; no crash and no bad call. The L+R+Up panels work.
+
+- **Match:** mean 59.4 fps, median 59.8 over the windows at the 60 cap. Cutscenes and half-time locked at 30, and Auto
+  goes back to 60 after them.
+- **Long frames remain:** 12-13 % of the match frames over 25 ms, 2.7-2.9 % over 33 ms (run 49, handheld: 13.6 % and
+  3.0 %). GPU 10 ms and render thread 4.4 ms are not the limit: cores 0-2 are full (the game's five heavy threads 62, 57,
+  45, 41 and 40 %, the render thread 25 %) and core 3 has 8 % idle. Only less CPU work helps here.
+- **Late audio blocks:** 122 every 10 s in the match, 2 in the menus. **Likely cause:** XAudio's mixer is two threads
+  (sub_8396CBD0 starts them). sub_8396BE50 leads: it wakes sub_8396BEB0, both take jobs in sub_8396BEE0, and the leader
+  waits for the helper in sub_8396D390. The leader has had priority 0x2D on core 3 since run 28-29; the helper was left at
+  0x3B on cores 0-2, behind the game's threads, though it needs 0.5 % CPU. Share of the leader's stack samples in
+  that wait: 7 % with the CPU under 200 %, 32 % at 200-300 %, 83 % above 300 %; late blocks 2 / 51 / 121. In the match
+  windows with more of the wait, 141 late blocks against 102.
+- **Fix (toml only, not tested on the console yet):** `@8396BEB0=0x2D` in switch_thread_priorities, `@8396BEB0=0x8` in
+  switch_thread_cores.
+- **Priorities checked and left alone:** "Audio DSP" stays at 0x3A (silent gaps 13 -> 3.6 every 10 s from run 33 to 34;
+  different builds and modes, so not a clean comparison). Main XThread stays at 0x3B (run 32 with 0x3A: 53 fps, 403 late
+  blocks).
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
