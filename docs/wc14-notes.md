@@ -463,6 +463,18 @@ NRO for every disc (USA + TU1 == ours + TU1).
   copy files and 10 of the generated ones. The build must make its precompiled header again.
 - The base's trees are `app/generated*_base` and `out/images_base`: rename them back to build base-sync-987.
 
+**The memory predictor, made ready 2026-12-22 (nothing built or recorded yet).** All in `out/census` (not committed):
+- RAW is `rawapp/generated`. It needs `app/generated/codegen.partition.json` copied in before generating, or the functions fall
+  in other files (0 of 409 alike without it, 409 of 409 with it).
+- `miss_replay.exe` (the model; needs `-Isdk/include` too), `configure.bat` / `build.bat` (the recorder, `app/out/pc-census`),
+  `run.ps1` (TU1's files by `--update_data_root`, a copy of the profile), `drive.py` (pad and recording by file: it runs at a few
+  frames a second, so no script of seconds), `search.sh` (`--memory 82`: 80 ns at the stock 1020 MHz).
+- A new PC build folder would generate again and run post_codegen (88 min) over the finished tree: `app/generated/rexglue.cmake`
+  got `AND NOT WC14_GENERATED_READY` by hand and the folder has it ON.
+- The rules enter at step 73: `out/post76` and `RENUT_POST_FROM=73`, some 40 minutes.
+- `object_table.cpp` did not compile for the PC since the sync (KernelState incomplete): fixed. 114 changed files checked for the
+  PC: the rest are right, five need the shader headers the build makes.
+
 **From nfsmw-nx 2.0.0-2.0.2 (read 2026-12-22; github.com/StevensND/nfsmw-nx, GPL-3.0, on the same base).**
 Written on `tu1` 2026-12-22, syntax-checked with the Switch compiler, never built nor run on a console:
 Switch Frame Tap, the shader cache in memory, the window's format, L+R+Up. What differs from nfsmw-nx:

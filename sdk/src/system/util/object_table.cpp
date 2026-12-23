@@ -20,6 +20,7 @@
 #include <rex/logging.h>
 #include <rex/stream.h>
 #include <rex/sys_counters.h>
+#include <rex/system/kernel_state.h>  // wc14-nx (2026-12-22): PeekAllowed uses KernelState; the PC build got no complete type
 #include <rex/system/util/object_slot_scan.h>  // port 588
 #include <rex/system/util/object_table.h>
 #include <rex/system/xobject.h>
