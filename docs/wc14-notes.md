@@ -450,28 +450,46 @@ NRO for every disc (USA + TU1 == ours + TU1).
 - The SD's wc14.toml at that build: `8396BC10` -> `8396BE50` (twice), `838D2B40` -> `838D2A98`.
 
 **TU1's code generated 2026-12-22.** Source: `app/assets_tu1` (ignored by git: copies of the xex / xexp and the DLLs with their
-`.dllp`; the configs' `file_path` names it). 114,790 functions or so (base 114,846).
+`.dllp`; the configs' `file_path` names it). 114,859 functions (base 114,846).
 - 11 functions of TU1's own declared (3 unresolved branches, 3 vcall thunks, 3 by pointer, 2 gap sweep) and 5 in powdllzf; the
   sweeps, run again, find nothing new (0x82CE0004 is a constant). 0x8363F800 taken out: it cut a function in two.
+- **Corrected 2026-12-23.** Those sweeps had read the disc's executable: `tools/pointer_fixpoint.py` (and `gap_sweep.py`, which uses it)
+  had `app/assets/default.xex` fixed. The first run on the PC ended after 20 s, "unregistered function 0x8376FAE8". They now read
+  the executable the manifest names: 74 more functions (37 by pointer, 37 by gap), 5 wrong ones out. `tools/gap_fixpoint.py` still has the
+  fixed path (not used).
 - The DLLs' 19 addresses paired by their words, and by the pointers that name them.
-- Clean: override_labels_check 0 of 833, switch_check (0 truncated / wrong / missed), read_before_write (nothing the base does
+- Clean: override_labels_check 0 of 902, switch_check (0 truncated / wrong / missed), read_before_write (nothing the base does
   not have), non_argument audit 174, all in the keep list, audio_mix_native_test OK.
-- post_codegen: 88 min (54 to step 76, 35 after). `out/post76` is the tree after step 76: a change of hand.txt / localized*.txt
-  only needs `cp -rp out/post76 app/generated` and `RENUT_POST_FRESH=1 RENUT_POST_FROM=77`. Not valid after a new codegen.
+- post_codegen: 88 min at low priority, 51 at normal. `out/post72` is the tree after step 72: a change of the memory rules, hand.txt or
+  localized*.txt only needs `rm -rf app/generated; cp -rp out/post72 app/generated` and `RENUT_POST_FRESH=1 RENUT_POST_FROM=73`
+  (some 15 min at normal priority). Not valid after a new codegen.
 - The two mixer natives needed a localized.txt line: 8 calls went to the slow version (also true on base-sync-987).
 - Switch syntax check without the precompiled header (the one in app/out is the base's: stale, errors of redefinition): 13 of 13 hot
   copy files and 10 of the generated ones. The build must make its precompiled header again.
 - The base's trees are `app/generated*_base` and `out/images_base`: rename them back to build base-sync-987.
 
-**The memory predictor, made ready 2026-12-22 (nothing built or recorded yet).** All in `out/census` (not committed):
+**The memory predictor's recorder (built and run 2026-12-23).** All in `out/census` (not committed):
 - RAW is `rawapp/generated`. It needs `app/generated/codegen.partition.json` copied in before generating, or the functions fall
   in other files (0 of 409 alike without it, 409 of 409 with it).
 - `miss_replay.exe` (the model; needs `-Isdk/include` too), `configure.bat` / `build.bat` (the recorder, `app/out/pc-census`),
   `run.ps1` (TU1's files by `--update_data_root`, a copy of the profile), `drive.py` (pad and recording by file: it runs at a few
   frames a second, so no script of seconds), `search.sh` (`--memory 82`: 80 ns at the stock 1020 MHz).
 - A new PC build folder would generate again and run post_codegen (88 min) over the finished tree: `app/generated/rexglue.cmake`
-  got `AND NOT WC14_GENERATED_READY` by hand and the folder has it ON.
-- The rules enter at step 73: `out/post76` and `RENUT_POST_FROM=73`, some 40 minutes.
+  got `AND NOT WC14_GENERATED_READY` by hand and the folder has it ON. Every codegen writes that file anew: `out/t/gen.sh` puts it back.
+- The recorder's exe was 2.7 GB and did not start: `RexMissSite::lines` is now allocated at a site's first charge (786 MB).
+- TU1 on the PC: title, menus and a Brazil - Argentina match play; every self-check 0 differences.
+- The rules enter at step 73: `out/post72` and `RENUT_POST_FROM=73`.
+- **The rules (2026-12-23): 35 look-aheads and 35 silent stores.** Three recordings of one run: the kick-off, open play before the
+  crowd, Argentina at Brazil's area. In the model, on the recording the search did not see:
+
+  | Memory trip | Rules | All | Thread 5 | Thread 4 | Thread 6 | Thread 1 |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 82 cycles (80 ns, the figure of an overclocked memory) | 18 | -0.55 % | -2.1 % | 0 | -1.3 % | -0.2 % |
+  | 120 cycles (a guess for the stock memory; `--top 120 --earlier 40`) | 35, in the code | -1.9 % | -4.4 % | -2.8 % | -2.1 % | -0.9 % |
+
+  A small gain, not the global one hoped for: this game waits 7 to 35 % of its threads' time (Katamari's main thread 43 %), and
+  `miss_left.py` shows it spread thin, the busiest load 3.4 % of what is left. No pattern is worth a new kind of rule. Not measured on the console.
+  30 min for the first search, 90 for the second. Recordings in `out/census/rec_tu1`, tied to `out/gen_recorder` (the recorder's tree).
 - `object_table.cpp` did not compile for the PC since the sync (KernelState incomplete): fixed. 114 changed files checked for the
   PC: the rest are right, five need the shader headers the build makes.
 
