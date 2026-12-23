@@ -165,9 +165,13 @@ def scratch_codegen(rexglue, d, candidates):
     # codegen stopped at the duplicate key and every candidate came back "no code".
     body = ''.join(f'"0x{a:08X}" = {{ }}\n' for a in sorted(candidates) if a not in declared)
     open(os.path.join(d, 'overrides.toml'), 'w').write('[functions]\n' + body + '\n'.join(entries))
-    game = os.path.realpath(os.path.join(APP, 'assets')).replace('\\', '/')
+    # wc14-nx (2026-12-22): the executable the port's own manifest names (with the .xexp beside it), not app/assets's: with a
+    # title update's code in another folder every candidate was judged by the old image's words at the new addresses, and
+    # thirty-odd real functions came back "extends beyond its gap" (the first TU1 run stopped on one, 0x8376FAE8).
+    named = re.search(r'^\s*file_path\s*=\s*"([^"]+)"', open(os.path.join(APP, 'renut_manifest.toml'), encoding='utf-8').read(), re.M)
+    xex = os.path.realpath(os.path.join(APP, named.group(1) if named else 'assets/default.xex')).replace('\\', '/')
     man = ('[project]\nsdk_version = "0.10.0"\nname = "renut"\n\n[entrypoint]\n'
-           f'file_path = "{game}/default.xex"\nout_directory_path = "gen"\nincludes = ["overrides.toml"]\n')
+           f'file_path = "{xex}"\nout_directory_path = "gen"\nincludes = ["overrides.toml"]\n')
     open(os.path.join(d, 'renut_manifest.toml'), 'w').write(man)
     log = os.path.join(d, 'codegen.log')
     with open(log, 'w') as f:

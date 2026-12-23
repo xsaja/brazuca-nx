@@ -29,6 +29,7 @@ L2& SharedL2() {
 }
 
 std::mutex g_mutex;
+constexpr int kSiteLines = 32;
 RexMissSite* g_sites = nullptr;
 std::atomic<int64_t> g_next{0};
 
@@ -61,7 +62,9 @@ void Write() {
       std::fprintf(f, " | %d %llu %llu %u %llu %d %llu %llu :", s->usual, (unsigned long long)s->regular, (unsigned long long)(s->behind / kMemoryCycles), s->link,
                    (unsigned long long)s->chained, s->value_step, (unsigned long long)s->value_regular,
                    (unsigned long long)(s->gap / (s->gaps ? s->gaps : 1)));
-      for (const RexMissLine& l : s->lines)
+      if (const RexMissLine* const lines = __atomic_load_n(&s->lines, __ATOMIC_ACQUIRE))
+       for (int k = 0; k < kSiteLines; ++k)
+        if (const RexMissLine& l = lines[k]; true)
         if (l.misses >= kMemoryCycles)
           std::fprintf(f, " %d %llu %llu %u", int(l.off), (unsigned long long)(l.misses / kMemoryCycles), (unsigned long long)(l.lead / l.misses), l.by->id);
       std::fputs(" |", f);
@@ -88,6 +91,13 @@ void Register(RexMissSite& s) {
   g_sites = &s;
 }
 
+RexMissLine* LinesOf(RexMissSite& s) {
+  if (RexMissLine* l = __atomic_load_n(&s.lines, __ATOMIC_ACQUIRE)) return l;
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (!s.lines) __atomic_store_n(&s.lines, new RexMissLine[kSiteLines], __ATOMIC_RELEASE);
+  return s.lines;
+}
+
 thread_local Pointers<RexMissSite*> t_pointers;
 using Source = Pointers<RexMissSite*>::Source;
 
@@ -95,8 +105,10 @@ void Charge(const Source& from, const RexMissSite* by, uint64_t cycles) {
   if (!from.site) return;
   RexMissSite& s = *from.site;
   s.behind += cycles;
-  RexMissLine* low = &s.lines[0];
-  for (RexMissLine& q : s.lines) {
+  RexMissLine* const lines = LinesOf(s);
+  RexMissLine* low = &lines[0];
+  for (int k = 0; k < kSiteLines; ++k) {
+    RexMissLine& q = lines[k];
     if (q.off == from.off && q.by == by) {
       q.misses += cycles;
       q.lead += cycles * from.lead;

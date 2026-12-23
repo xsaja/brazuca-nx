@@ -61,7 +61,9 @@ struct RexMissSite {
   const RexMissSite* parent = nullptr;
   uint32_t parent_off = 0, parent_votes = 0, parent_tries = 0, parent_hits = 0;
   uint64_t behind = 0;         // cycles waited behind the pointers this line loaded
-  RexMissLine lines[32];
+  // wc14-nx (2026-12-22): made at the first charge. In place they were 1 KB in each of 1.9 million sites: 2.4 GB of
+  // .data, and Windows starts no program of more than 2 GB.
+  RexMissLine* lines = nullptr;
   RexMissSite* next = nullptr;
 };
 void RexMissHit(RexMissSite& site, uint32_t ea);
