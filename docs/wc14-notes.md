@@ -536,6 +536,11 @@ The list as it was read:
 - `wc14_entry_hooks.py` put its calls twice when run again on a finished tree (gen_card_runs.py adds a line in between);
   it recognises that form now.
 
+**PGO session 50 (built 2026-12-23, commit 9673d147 plus these notes, not run on a console yet):** `app/out/switch-pgogen/renut.nro`
+(185,235,653 bytes, the instrumented build; elf kept as `renut_sesion50.elf`), 37 min with the objects already made. In the SD
+folder with wc14.toml (TU1 addresses, GPU and thread profiles off) and `update/`. Its streams (`pgo/`) are for this generated
+code only: do not mix them with session 47's.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
