@@ -555,7 +555,12 @@ code only: do not mix them with session 47's.
   the Switch code is checked by its instructions. The PC build keeps the compare. Not run on a console yet.
 - **Profile:** the run's stream (26 min, menus and a first half) merged into `pgo-inplace` (849 files; session 47's is
   `pgo-inplace-47`). The changed files compile with it without a mismatch (189, 206, hot_guest, shard 7).
-- Not tried in this run: the pro camera's way back to 60.
+- A second session (15 min, folder `50b`, no crash) merged with the first (`--all`, 2 runs). frame_cap Auto went to 30 at the
+  game's request 14 times and back to 60 each time.
+
+**Prueba 51 (built 2026-12-23 from d885ae13, 45 min, not run on a console yet):** `switch-pgo-use/renut.nro` (140,695,749 bytes, elf
+`renut_prueba51.elf`), everything compiled again: ninja does not follow the .gcda files, so `ninja -t clean` before a build with
+a new profile. wc14.toml: the TU1 addresses, GPU and thread profiles on as in prueba 49, to compare.
 
 ## The black stands: the crowd is a resolve the CPU reads
 
