@@ -517,6 +517,25 @@ The list as it was read:
 **Phase 4:** the pre-match minigame's GPU (crowd card fill, 34-42 ms a frame); the other discs on the console
 (Brazil, Europe without `eng_us_2.big`).
 
+### TU1: files for each disc, and the crash at the start (2026-12-23)
+
+- **Each disc has its own TU1 files.** The runtime applies `default.xexp` only to the default.xex it was made for ("XEX patch
+  signature hash doesn't match base", code 7); patch.big and patch.bh are the same in the four. The four are unpacked in
+  `out/tu1_all/<media id>`. The patched image is the same for the USA disc and the first one, so one NRO serves both. The SD
+  folder has the USA disc (290A9ADA) and its files in `update/`.
+- **Crash at the start, seen only on the PC and only with the PC loaded:** `[bad call] target 00000000 lr 826EB808` (or
+  8238E070) in the main thread, 8.4 s after XamMediaVerificationCreate. The main thread waits for the job
+  SecondInitGameComponent, which fills the allocator table (0x83C9BF88). The job library asks the game's handler
+  (sub_82F7E908, kept by sub_823F9F90) about a wait of over 8.0 s; the answer ends the wait with the job still pending.
+  Four runs without load were fine, two of three under synthetic load (4 and 8 busy processes) crashed. The base image has
+  the same wait function (50 of 56 words equal), so this is not something the TU1 added.
+- **Fix:** sub_823F9F90 stores 0, "no handler" (`tools/wc14_entry_hooks.py`, step 94): waits last until the job is done, and a
+  job that finds a full queue is no longer dropped (sub_823FD1E8). The game does the same in sub_831DCBB0.
+  Checked on the PC with the final generated code: 7 of 7 loaded starts good (5 with the first disc, 2 with the USA one);
+  in the two that were measured the job took 10.6 and 11.1 s and the main thread waited for it. Not seen on a console.
+- `wc14_entry_hooks.py` put its calls twice when run again on a finished tree (gen_card_runs.py adds a line in between);
+  it recognises that form now.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
