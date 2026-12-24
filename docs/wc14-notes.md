@@ -811,6 +811,30 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **The stands' close-ups are the GPU's:** 41 to 47 ms a frame at 460 MHz, 26 to 28 of them in the 1280x736 pass (the scene), 10 in the 1280x720 one. The game's steps go down
   with the frames there (8 to 15 a second, though a step takes 14 ms): the scene itself runs slow. The minigame: 16.7 ms and 60 fps while it waits for START, 23.6 before.
 
+### For run 58 (written 2026-12-24, not built)
+
+- **The match thread's priority** (`wc14_match_priority`) at 58 for good; no more turns (run 57: +1.8 steps a second).
+- **What the tests cost, off:** `renut_gpu_profile = 0`, `switch_profile_stacks = false` in the test toml. The panel's graph draws 64 points a line (the worst of each four
+  frames, so the peaks stay) without smoothing.
+- **1 / x, one round of Newton less** (tools/newton_once.py, in tools/post_codegen.py; 1,740 of the 2,453 places, 415 files, one statement for another on its line).
+  The game refines vrefp twice; the Switch's vrefp (frecpe + two frecps) is so near that with fused multiply-adds the second round changes none of the 2^32 numbers
+  (tools/tests/newton_once_test.cpp, all of them; and 16 million rounds of real functions in the native tests). 18 of a chain's 69 cycles. Not for square roots: there
+  the last round does change one number in ten. The curves' and the pose's natives drop it too.
+- **From the same proof:** for 2^-126 <= |x| < 2^126 the game's 1 / x is the division, one step lower when the significand is all ones.
+- **Four more natives** (app/src/cpu/hot/wc14_step_natives.h, in place by tools/match_natives.py; tools/tests/step_natives_test.py: the same bits and memory as the generated
+  code, unfused, fused and with the Switch's own vrefp, with a real match's calls, none of which is left to the generated code):
+
+  | Function | Key | Points of a core in run 57 | Cycles a call on the PC, real calls |
+  | --- | --- | --- | --- |
+  | sub_825AFB18, the angle of a direction (atan2; 1,133 callers) | `wc14_hand_heading` | 3.1 | 614 -> 122 (Switch build only: elsewhere it declines) |
+  | sub_8240E788, the replay's compressor (RefPack, level 2) | `wc14_hand_replay` | 3.2 | 1.43 M -> 0.52 M |
+  | sub_825A0CE0, which bytes changed since the last picture | `wc14_hand_replay` | 1.0 | 1.0 M -> 0.07 M |
+  | sub_83808690, 811 numbers through a curve | `wc14_hand_fades` | 1.7 | 54 k -> 12 k |
+
+  The angle was not slow for its 420 instructions but for four reciprocals, each waiting for the last.
+- **Expected:** some 6 points of a core of the ~150 of the match (workers and main), so about one step a second more (25.3 -> 26 to 27 of 30). An estimate by the model of run 57
+  (out/t/fit58.py), which was a little kind last time.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

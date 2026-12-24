@@ -1,0 +1,406 @@
+// wc14-nx (2026-12-24; console run 57, docs/wc14-notes.md): four more calculations of the match's workers, by hand.
+//
+//   sub_825AFB18  Heading   the angle of a direction on the pitch (atan2 with its own ideas of zero and of pi). Everybody asks for it:
+//                 1133 places, 2 points of a core in the workers and 1 in the main thread.
+//   sub_8240E788  Squeeze   the replay's compressor (RefPack), 94 KB at a time: 3.2 points.
+//   sub_825A0CE0  Changes   what comes before it: which of 64,000 bytes are others than last time, and those bytes: 1 point.
+//   sub_83808690  Fades     811 numbers through a curve of 21 points: 1.7 points.
+//
+// The same bits, those of the memory they leave included (tools/tests/step_natives_test.py, with a real match's calls). A call that
+// is not of the usual shape is left to the generated code before anything is written. Not reproduced: the volatile registers (nobody
+// reads them: out/t/volat.py looked behind every call), the dead stack below the caller's frame, and what the compressor leaves in
+// its work memory, which it clears itself before each use.
+// tools/match_natives.py puts the calls in place. Keys: wc14_hand_heading, wc14_hand_replay, wc14_hand_fades (wc14_match_natives.cpp).
+#pragma once
+#include <cstdint>
+#include <cstring>
+
+namespace wc14::match {
+
+using audio::U16;
+
+[[gnu::always_inline]] inline uint32_t BitsOf(float f) {
+  uint32_t u;
+  std::memcpy(&u, &f, 4);
+  return u;
+}
+[[gnu::always_inline]] inline float FloatOf(uint32_t u) {
+  float f;
+  std::memcpy(&f, &u, 4);
+  return f;
+}
+
+// ---- the angle of a direction ----------------------------------------------------------------------------------------------------
+
+namespace heading {
+
+// The game's 1 / x (an estimate and its rounds of Newton, some 50 cycles in a row) for 2^-126 <= |x| < 2^126: the division, 17 at
+// most, but for a significand of all ones, where the game's is one step lower (tools/tests/newton_once_test.cpp: all of them). `odd`
+// remembers those: one direction in two million is left to the generated code, and nothing waits for the question.
+[[gnu::always_inline]] inline float Inverse(float x, bool& odd) {
+  odd |= (~BitsOf(x) & 0x007FFFFFu) == 0;
+  return 1.0f / x;
+}
+
+constexpr float kPi = 0x1.921fb6p+1f, kHalf = 0x1.921fb6p+0f, kThird = 0x1.0c1524p+0f, kSixth = 0x1.0c1524p-1f;  // 82 01 51 00
+constexpr float kRoot = 0x1.bb67aep+0f, kRootLess = 0x1.76cf5ep-1f, kFold = 0x1.126146p-2f, kFlat = 0x1p-12f;     // 82 01 50 F0
+constexpr float kQ0 = 0x1.4887ccp+5f, kQ1 = 0x1.58a12p+6f, kQ2 = 0x1.dca0a4p+5f, kQ3 = 0x1.e0c49ep+3f;           // 82 01 50 E0
+constexpr float kP0 = -0x1.b60a66p+3f, kP1 = -0x1.4817fcp+4f, kP2 = -0x1.0fd3f6p+3f, kP3 = -0x1.acd7aep-1f;      // 82 01 50 D0
+
+// sub_8241E5B8's arctangent for |y| < 2^126: the lane of a vector that held one number four times.
+[[gnu::always_inline]] inline float Arctangent(float y, bool& odd) {
+  using curves::Madd;
+  const float a = FloatOf(BitsOf(y) & 0x7FFFFFFFu);
+  const bool beyond = a > 1.0f;
+  const float over = Inverse(beyond ? a : 1.0f, odd), t = beyond ? over : a;
+  const bool fold = t > kFold;
+  const float turned = (Madd(t, kRootLess, t) + -1.0f) * Inverse(t + kRoot, odd);
+  const float w = fold ? turned : t, z = w * w;
+  const float q = Madd(z, Madd(z, Madd(z, z + kQ3, kQ2), kQ1), kQ0);
+  const float p = Madd(z, Madd(z, Madd(z, kP3, kP2), kP1), kP0) * z;
+  const float bent = Madd(w, p * Inverse(q, odd), w);
+  const float least = FloatOf(BitsOf(w) & 0x7FFFFFFFu);
+  float r = kFlat > least ? w : bent;
+  r = beyond ? -r : r;
+  r = r + (fold ? (beyond ? kThird : kSixth) : (beyond ? kHalf : 0.0f));
+  return 0.0f > y ? -r : r;
+}
+
+[[gnu::always_inline]] inline bool Find(PPCContext& ctx) {
+  const double in1 = ctx.f1.f64, in2 = ctx.f2.f64;
+  const float x = float(in1), z = -float(in2);
+  const uint32_t ux = BitsOf(x) & 0x7FFFFFFFu, uz = BitsOf(z) & 0x7FFFFFFFu;
+  if (double(x) != in1 || double(-z) != in2) [[unlikely]] return false;  // not a float, or a NaN
+  if (ux - 0x00800000u >= 0x7E000000u && ux != 0) [[unlikely]] return false;
+  if (uz - 0x00800000u >= 0x7E000000u && uz != 0) [[unlikely]] return false;
+  ctx.fpscr.enableFlushMode();
+  const uint32_t sign = BitsOf(z) & 0x80000000u;
+  bool odd = false;
+  float r;
+  if (ux == 0) {
+    r = FloatOf(BitsOf(kHalf) | sign);
+  } else {
+    const float y = curves::Madd(z, Inverse(x, odd), 0.0f);
+    if ((BitsOf(y) & 0x7FFFFFFFu) >= 0x7E800000u) [[unlikely]] return false;
+    r = Arctangent(y, odd);
+    if (odd) [[unlikely]] return false;
+    if (0.0f > x) r = FloatOf(BitsOf(kPi) | sign) + r;
+  }
+  ctx.f1.f64 = double(r - kPi >= 0.0f ? -kPi : r);
+  return true;
+}
+
+}  // namespace heading
+
+// Called a hundred times a player and step: only what it leaves is counted.
+[[gnu::always_inline]] inline bool Heading(PPCContext& ctx) {
+#if defined(WC14_SWITCH_FLOATS)
+  if (On(kHeading) && heading::Find(ctx)) [[likely]] return true;
+  if (g_on[kHeading] == 2) Tally(ctx, kHeading, 1);
+#endif
+  return false;
+}
+
+// ---- the replay's compressor -----------------------------------------------------------------------------------------------------
+
+namespace replay {
+
+enum : uint32_t { kOk = 0, kOff, kAddress, kLevel, kLength, kOverlap };
+
+[[gnu::always_inline]] inline uint32_t Load32(const uint8_t* p) {
+  uint32_t v;
+  std::memcpy(&v, p, 4);
+  return v;
+}
+[[gnu::always_inline]] inline uint64_t Load64(const uint8_t* p) {
+  uint64_t v;
+  std::memcpy(&v, p, 8);
+  return v;
+}
+// Of 4 to 112 bytes, 4 at a time: nothing past them is written.
+[[gnu::always_inline]] inline void Copy4(uint8_t* to, const uint8_t* from, uint32_t n) {
+  for (; n >= 16; n -= 16, to += 16, from += 16) std::memcpy(to, from, 16);
+  for (; n >= 4; n -= 4, to += 4, from += 4) std::memcpy(to, from, 4);
+}
+[[gnu::always_inline]] inline void Copy3(uint8_t* to, const uint8_t* from, uint32_t n) {
+  for (uint32_t i = 0; i < n; ++i) to[i] = from[i];
+}
+// Whole groups of four of what stood between two repetitions; up to three bytes are left for what follows.
+[[gnu::always_inline]] inline uint8_t* Between(uint8_t* o, const uint8_t*& from, uint32_t& run) {
+  while (run > 3) {
+    const uint32_t n = (run & ~3u) < 112 ? run & ~3u : 112;
+    *o = uint8_t((n >> 2) - 33);
+    Copy4(o + 1, from, n);
+    o += n + 1, from += n, run -= n;
+  }
+  return o;
+}
+[[gnu::always_inline]] inline uint32_t Same(const uint8_t* a, const uint8_t* b, uint32_t most) {
+  uint32_t n = 0;
+  for (; n + 8 <= most; n += 8)
+    if (const uint64_t x = Load64(a + n) ^ Load64(b + n)) return n + (uint32_t(__builtin_ctzll(x)) >> 3);
+  while (n < most && a[n] == b[n]) ++n;
+  return n;
+}
+// The hash of three bytes, as the original's: ((a * 33 + b) * 33 + c) mod 2^14.
+[[gnu::always_inline]] inline uint32_t Hash(uint32_t four) {
+  return ((four & 255) * 1089 + (four >> 8 & 255) * 33 + (four >> 16 & 255)) & 0x3FFFu;
+}
+
+constexpr uint32_t kHeads = 0x4000, kWindow = 0x3FFF;
+
+// Level 2, the replay's: a window of 16 KB, and after a repetition only its first place is remembered, without its past.
+// The original keeps places as 32-bit numbers in two tables of 64 KB. Here they are 16 bits, from a base that moves on by 32 KB
+// each time they run out: what falls off is far out of the window. 0 is no place, as in the original (which never looks at place 0).
+inline uint32_t Level2(const uint8_t* s, uint32_t size, uint8_t* out, uint8_t* work) {
+  uint16_t* const head = reinterpret_cast<uint16_t*>(work);
+  uint16_t* const past = head + kHeads;
+  std::memset(work, 0, kHeads * 2);
+  uint8_t* o = out;
+  *o++ = 0x10, *o++ = 0xFB;
+  *o++ = uint8_t(size >> 16), *o++ = uint8_t(size >> 8), *o++ = uint8_t(size);
+  uint32_t run = 0;
+  const uint8_t *from = s, *base = s, *p = s;  // the bytes not written yet, place 0 of the tables, now
+  int32_t left = int32_t(size) - 4;
+  while (left >= 0) {
+    uint32_t at = uint32_t(p - base);
+    if (at > 0xFFFFu) [[unlikely]] {
+      const I by = simde_mm_set1_epi16(int16_t(0x8000));
+      for (uint32_t i = 0; i < kHeads + kWindow + 1; i += 8) {
+        I* const q = reinterpret_cast<I*>(head + i);
+        simde_mm_storeu_si128(q, simde_mm_subs_epu16(simde_mm_loadu_si128(q), by));
+      }
+      base += 0x8000, at -= 0x8000;
+    }
+    const uint32_t now = Load32(p), h = Hash(now), first = head[h];
+    if (left >= 8) __builtin_prefetch(head + Hash(Load32(p + 5)), 1);
+    head[h] = uint16_t(at);
+    const uint32_t least = at > kWindow + 1 ? at - kWindow : 1;
+    uint32_t length = 2, cost = 2, back = 0;
+    if (first >= least) {
+      const uint32_t most = left < 67 ? uint32_t(left) : 67;
+      uint32_t c = first;
+      do {
+        const uint8_t* const q = base + c;
+        if (q[length] == p[length]) {
+          const uint32_t n = Same(p, q, most), off = at - c - 1;
+          const uint32_t k = off < 1024 && n <= 10 ? 2 : off < 16384 && n <= 67 ? 3 : 4;
+          if (n - k + 4 > length - cost + 4) length = n, cost = k, back = off;
+        }
+        c = past[c & kWindow];
+      } while (c >= least);
+    }
+    if (cost >= length || left < 4) {
+      past[at & kWindow] = uint16_t(first);
+      ++p, --left, ++run;
+      continue;
+    }
+    past[at & kWindow] = 0;
+    o = Between(o, from, run);
+    if (cost == 2) {
+      o[0] = uint8_t((back >> 3 & 0xE0) + ((length - 3) << 2) + run);
+      o[1] = uint8_t(back);
+      o += 2;
+    } else if (cost == 3) {
+      o[0] = uint8_t(length + 124);
+      o[1] = uint8_t((back >> 8) + (run << 6 & 0xC0));
+      o[2] = uint8_t(back);
+      o += 3;
+    } else {
+      o[0] = uint8_t(((length - 5) >> 6 & 0xFC) + (back >> 12 & 0xF0) + run - 64);
+      o[1] = uint8_t(back >> 8);
+      o[2] = uint8_t(back);
+      o[3] = uint8_t(length - 5);
+      o += 4;
+    }
+    Copy3(o, from, run);
+    o += run, run = 0;
+    p += length, left -= int32_t(length), from = p;
+  }
+  run += uint32_t(left + 4);
+  o = Between(o, from, run);
+  *o++ = uint8_t(run - 4);
+  Copy3(o, from, run);
+  return uint32_t(o + run - out);
+}
+
+[[gnu::always_inline]] inline uint32_t Squeeze(PPCContext& ctx, uint8_t* base) {
+  if (!On(kReplay)) return kOff;
+  const uint32_t self = ctx.r3.u32, work = ctx.r4.u32;
+  if (!Good(self, 60)) return kAddress;
+  uint8_t* const me = ::banjo::hot::Raw(base, self);
+  const uint32_t level = U32(me + 16), size = U32(me + 20), src = U32(me + 40), out = U32(me + 44);
+  if (level != 2) return kLevel;
+  if (size < 16 || size >= 0x1000000u) return kLength;
+  const uint32_t room = size + size / 64 + 64, tables = 0x20000;  // the most it can write; what the original has of work memory
+  if (!Good(src, size) || !Good(out, room) || !Good(work, tables) || (work & 15u)) return kAddress;
+  if (Meet(src, size, out, room) || Meet(src, size, work, tables) || Meet(out, room, work, tables) || Meet(self, 60, out, room) ||
+      Meet(self, 60, work, tables))
+    return kOverlap;
+  const uint32_t n = Level2(::banjo::hot::Raw(base, src), size, ::banjo::hot::Raw(base, out), ::banjo::hot::Raw(base, work));
+  ::banjo::hot::Card(base, out, n);
+  ::banjo::hot::Card(base, self, 60);
+  PutU32(me + 20, 0);
+  PutU32(me + 24, n);
+  PutU32(me + 32, 0);
+  PutU32(me + 36, n);
+  PutU32(me + 40, src + size);
+  PutU32(me + 44, out + n);
+  return kOk;
+}
+
+// ---- which bytes are others than last time ---------------------------------------------------------------------------------------
+
+// Eight bytes that differ or not: a bit each, the first byte's on top.
+[[gnu::always_inline]] inline uint32_t Differ(uint64_t x) {
+  const uint64_t low = 0x7F7F7F7F7F7F7F7Full;
+  const uint64_t t = (((x & low) + low) | x) & ~low;
+  return uint32_t((t >> 7) * 0x8040201008040201ull >> 56);
+}
+
+[[gnu::always_inline]] inline uint32_t Changes(PPCContext& ctx, uint8_t* base) {
+  if (!On(kReplay)) return kOff;
+  const uint32_t was = ctx.r3.u32, now = ctx.r4.u32, size = ctx.r5.u32, out = ctx.r6.u32;
+  if (size < 64 || size >= 0x1000000u) return kLength;
+  const uint32_t masks = (size + 7) >> 3, room = masks + size + 1;
+  if (!Good(was, size) || !Good(now, size) || !Good(out, room)) return kAddress;
+  if (Meet(was, size, out, room) || Meet(now, size, out, room)) return kOverlap;
+  const uint8_t *const a = ::banjo::hot::Raw(base, was), *const b = ::banjo::hot::Raw(base, now);
+  uint8_t* const o = ::banjo::hot::Raw(base, out);
+  uint8_t* to = o + masks;
+  uint32_t i = 0;
+  const auto group = [&](uint32_t at) {
+    const uint64_t y = Load64(b + at);
+    uint32_t m = Differ(Load64(a + at) ^ y);
+    o[at >> 3] = uint8_t(m);
+    for (; m; m &= ~(0x80u >> (__builtin_clz(m) - 24))) *to++ = uint8_t(y >> ((__builtin_clz(m) - 24) * 8));
+  };
+  // Nineteen of twenty groups of eight are as they were.
+  for (; i + 64 <= size; i += 64) {
+    I any = simde_mm_setzero_si128();
+    for (uint32_t k = 0; k < 64; k += 16)
+      any = simde_mm_or_si128(any, simde_mm_xor_si128(simde_mm_loadu_si128(reinterpret_cast<const I*>(a + i + k)),
+                                                      simde_mm_loadu_si128(reinterpret_cast<const I*>(b + i + k))));
+    if ((uint64_t(simde_mm_cvtsi128_si64(any)) | uint64_t(simde_mm_cvtsi128_si64(simde_mm_unpackhi_epi64(any, any)))) == 0) {
+      std::memset(o + (i >> 3), 0, 8);
+      continue;
+    }
+    for (uint32_t k = 0; k < 64; k += 8) group(i + k);
+  }
+  for (; i + 8 <= size; i += 8) group(i);
+  if (i < size) {
+    uint32_t m = 0;
+    for (uint32_t k = i; k < size; ++k)
+      if (a[k] != b[k]) m |= 0x80u >> (k - i), *to++ = b[k];
+    o[i >> 3] = uint8_t(m);
+  }
+  // The original writes each byte and moves on only if it differs: the last one stays behind the end when it does not.
+  if (a[size - 1] == b[size - 1]) *to = b[size - 1];
+  const uint32_t n = uint32_t(to - o);
+  ::banjo::hot::Card(base, out, n + 1 < room ? n + 1 : room);
+  ctx.r3.u64 = n;
+  return kOk;
+}
+
+}  // namespace replay
+
+[[gnu::always_inline]] inline bool Squeeze(PPCContext& ctx, uint8_t* base) { return Tally(ctx, kReplay, replay::Squeeze(ctx, base)); }
+[[gnu::always_inline]] inline bool Changes(PPCContext& ctx, uint8_t* base) { return Tally(ctx, kReplay, replay::Changes(ctx, base)); }
+
+// ---- numbers through a curve -----------------------------------------------------------------------------------------------------
+
+namespace fades {
+
+// Four words of the game's, each turned round.
+[[gnu::always_inline]] inline V Turn(V v) {
+#if defined(__aarch64__)
+  return simde__m128_from_neon_f32(vreinterpretq_f32_u8(vrev32q_u8(vreinterpretq_u8_f32(simde__m128_to_neon_f32(v)))));
+#else
+  return Floats(simde_mm_shuffle_epi8(Bits(v), simde_mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3)));
+#endif
+}
+
+enum : uint32_t { kOk = 0, kOff, kAddress, kNotReady, kKind, kOverlap };
+
+constexpr uint32_t kCurves21 = 0x83C60118u;  // four curves of 21 points
+constexpr uint32_t kSteps = 0x8201DA04u;     // 20.0
+
+[[gnu::always_inline]] inline uint32_t Fades(PPCContext& ctx, uint8_t* base) {
+  if (!On(kFades)) return kOff;
+  using ::banjo::hot::Raw;
+  const uint32_t self = ctx.r3.u32;
+  if (!Good(self, 36)) return kAddress;
+  const uint8_t* const me = Raw(base, self);
+  const uint32_t result = U32(me), a = U32(me + 4), b = U32(me + 8), place = U32(me + 32);
+  if (!Good(result, 8) || !Good(a, 12) || !Good(b, 4)) return kAddress;
+  const uint32_t owner = U32(Raw(base, a) + 8), what = U32(Raw(base, b)) + place;
+  if (!Good(owner, 4) || !Good(what, 16)) return kAddress;
+  if (*(Raw(base, result) + 4) == 0) return kNotReady;  // its first use sets it up
+  const uint32_t from = U32(Raw(base, what)), to = U32(Raw(base, result)), kind = U32(Raw(base, what) + 8);
+  const uint32_t sizes = owner - (U32(Raw(base, owner)) << 5);
+  if (!Good(from, 32) || !Good(to, 32) || !Good(sizes, 50)) return kAddress;
+  if (kind > 3) return kKind;
+  const uint32_t skip_in = U16(Raw(base, from) + 28), skip_out = U16(Raw(base, to) + 28), n = U16(Raw(base, sizes) + 48);
+  const uint32_t in = from + skip_in, out = to + skip_out;
+  if (skip_in == 0 || skip_out == 0 || n == 0 || ((in | out) & 15u)) return kAddress;
+  if (!Good(in, 4 * n) || !Good(out, 4 * n)) return kAddress;
+  if (Meet(in, 4 * n, out, 4 * n) || Meet(out, 4 * n, what, 16) || Meet(out, 4 * n, kCurves21, 85 * 4)) return kOverlap;
+  const uint8_t *const p = Raw(base, in), *const w = Raw(base, what);
+  uint8_t* const o = Raw(base, out);
+  const uint8_t* const curve = Raw(base, kCurves21 + 84 * kind);
+  const float whole = F32(w + 4), steps = F32(Raw(base, kSteps));
+  const V scale = Splat(F32(w + 12)), top = Splat(whole), one = Splat(1.0f), zero = simde_mm_setzero_ps(), many = Splat(steps);
+  ctx.fpscr.enableFlushMode();
+  uint32_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    const V v = simde_mm_mul_ps(LoadR(p + 4 * i), scale);
+    V r = REX_VREFP(v);
+    r = REX_VMADDFP(r, REX_VNMSUBFP(r, v, one), r);
+#if !defined(WC14_SWITCH_FLOATS)
+    r = REX_VMADDFP(r, REX_VNMSUBFP(r, v, one), r);
+#endif
+    V t = rex::ppc::VMinFp(rex::ppc::VMaxFp(simde_mm_mul_ps(r, top), zero), one);
+    t = simde_mm_andnot_ps(simde_mm_cmpge_ps(zero, v), t);
+    if (kind == 3) {
+      StoreR(o + 4 * i, simde_mm_sub_ps(one, t));
+      continue;
+    }
+    const V x = simde_mm_mul_ps(t, many), low = simde_mm_floor_ps(x);
+    const V part = rex::ppc::VMinFp(rex::ppc::VMaxFp(simde_mm_sub_ps(x, low), zero), one);
+    const I k = simde_mm_slli_epi32(simde_mm_cvttps_epi32(low), 2);
+    const uint64_t k01 = uint64_t(simde_mm_cvtsi128_si64(k)), k23 = uint64_t(simde_mm_cvtsi128_si64(simde_mm_unpackhi_epi64(k, k)));
+    const auto pair = [&](uint32_t by) { return simde_mm_loadl_epi64(reinterpret_cast<const I*>(curve + (by & 0xFFu))); };
+    const V y01 = Floats(simde_mm_unpacklo_epi32(pair(uint32_t(k01)), pair(uint32_t(k01 >> 32))));  // both first points, both second
+    const V y23 = Floats(simde_mm_unpacklo_epi32(pair(uint32_t(k23)), pair(uint32_t(k23 >> 32))));
+    const V y0 = Turn(simde_mm_movelh_ps(y01, y23)), y1 = Turn(simde_mm_movehl_ps(y23, y01));
+    const V y = REX_VMADDFP(y0, simde_mm_sub_ps(one, part), simde_mm_mul_ps(y1, part));
+    StoreR(o + 4 * i, simde_mm_and_ps(simde_mm_cmpgt_ps(many, low), y));
+  }
+  if (i < n) ctx.fpscr.disableFlushMode();
+  for (; i < n; ++i) {  // the original's last ones, without the scale
+    const float v = F32(p + 4 * i);
+    if (BitsOf(v) - 1 >= 0x7F800000u) {  // zero, less, or no number; the tiny ones are more than zero in any mode
+      PutU32(o + 4 * i, 0);
+      continue;
+    }
+    float t = whole / v;
+    t = -t >= 0.0f ? 0.0f : t;
+    t = 1.0f - t >= 0.0f ? t : 1.0f;
+    if (kind == 3) {
+      PutF32(o + 4 * i, 1.0f - t);
+      continue;
+    }
+    t = t * steps;
+    const int32_t k = int32_t(t);
+    const float part = t - float(k);
+    PutF32(o + 4 * i, curves::Fmadds(1.0f - part, F32(curve + 4 * k), F32(curve + 4 * k + 4) * part));
+  }
+  ::banjo::hot::Card(base, out, 4 * n);
+  return kOk;
+}
+
+}  // namespace fades
+
+[[gnu::always_inline]] inline bool Fades(PPCContext& ctx, uint8_t* base) { return Tally(ctx, kFades, fades::Fades(ctx, base)); }
+
+}  // namespace wc14::match

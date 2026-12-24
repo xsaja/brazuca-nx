@@ -70,15 +70,47 @@ PRELUDE = r'''
 #undef REX_RO_V128
 #define REX_RO_U32(a, v) uint32_t(v)
 #define REX_RO_V128(a, hi, lo) simde_mm_set_epi64x((int64_t)(hi), (int64_t)(lo))
-#if defined(TEST_FUSED)
+#if defined(TEST_FUSED) || defined(TEST_SWITCH)
 #undef REX_VMADDFP
 #undef REX_VNMSUBFP
 #define REX_VMADDFP(a, b, c) _mm_fmadd_ps(a, b, c)
 #define REX_VNMSUBFP(a, b, c) _mm_xor_ps(_mm_fmsub_ps(a, b, c), _mm_set1_ps(-0.0f))
 #endif
+#if defined(TEST_SWITCH)  // the Switch's vrefp: Arm's estimate (its table is architectural) and two steps (tools/tests/newton_once_test.cpp)
+static __m128 SwitchVrefp(__m128 x) {
+  static const struct Table { int v[256]; Table() { for (unsigned k = 0; k < 256; ++k) { const unsigned b = (1u << 19) / ((256 + k) * 2 + 1); v[k] = int((((b + 1) / 2) & 255) << 15); } } } table;
+  const __m128i u = _mm_castps_si128(x), e = _mm_and_si128(_mm_srli_epi32(u, 23), _mm_set1_epi32(255));
+  __m128i r = _mm_i32gather_epi32(table.v, _mm_and_si128(_mm_srli_epi32(u, 15), _mm_set1_epi32(255)), 4);
+  r = _mm_or_si128(r, _mm_slli_epi32(_mm_sub_epi32(_mm_set1_epi32(253), e), 23));
+  r = _mm_andnot_si128(_mm_cmpgt_epi32(e, _mm_set1_epi32(252)), r);
+  r = _mm_blendv_epi8(r, _mm_set1_epi32(0x7F800000), _mm_cmpeq_epi32(e, _mm_setzero_si128()));
+  const __m128 nan = _mm_cmpunord_ps(x, x), zero = _mm_setzero_ps(), top = _mm_set1_ps(__builtin_inff()), sign = _mm_set1_ps(-0.0f), two = _mm_set1_ps(2);
+  __m128 est = _mm_or_ps(_mm_castsi128_ps(r), _mm_and_ps(x, sign));
+  const auto odd = [&](__m128 a, __m128 b) { a = _mm_andnot_ps(sign, a), b = _mm_andnot_ps(sign, b);
+    return _mm_or_ps(_mm_and_ps(_mm_cmpeq_ps(a, zero), _mm_cmpeq_ps(b, top)), _mm_and_ps(_mm_cmpeq_ps(b, zero), _mm_cmpeq_ps(a, top))); };
+  for (int i = 0; i < 2; ++i) {
+    const __m128 s = _mm_blendv_ps(_mm_fnmadd_ps(x, est, two), two, odd(x, est));
+    est = _mm_blendv_ps(_mm_mul_ps(est, s), _mm_or_ps(two, _mm_and_ps(_mm_xor_ps(est, s), sign)), odd(est, s));
+  }
+  return _mm_blendv_ps(est, _mm_add_ps(x, x), nan);
+}
+#undef REX_VREFP
+#define REX_VREFP(x) SwitchVrefp(x)
+// The rounds that tools/newton_once.py leaves out there: done here, and each must have changed nothing.
+static uint64_t g_rounds, g_rounds_bad;
+static __m128 NewtonLast(__m128 r, __m128 e) {
+  const __m128 n = REX_VMADDFP(r, e, r);
+  const __m128i same = _mm_or_si128(_mm_cmpeq_epi32(_mm_castps_si128(n), _mm_castps_si128(r)), _mm_castps_si128(_mm_and_ps(_mm_cmpunord_ps(n, n), _mm_cmpunord_ps(r, r))));
+  ++g_rounds; g_rounds_bad += _mm_movemask_epi8(same) != 0xFFFF;
+  return r;
+}
+static struct SayRounds { ~SayRounds() { std::printf("last rounds of 1 / x: %llu left out, %llu would have changed something\n", (unsigned long long)g_rounds, (unsigned long long)g_rounds_bad); } } g_say_rounds;
+#undef REX_NEWTON_LAST
+#define REX_NEWTON_LAST(r, e) NewtonLast(r, e)
+#endif
 #include "cpu/hot/banjo_hand_natives.h"
 namespace banjo::hand { uint8_t g_state[kNatives]; uint8_t Init(uint32_t which) { return g_state[which] = 2; } }
-namespace wc14::match { uint8_t g_on[kCount] = {2, 2}; bool Read(uint32_t) { return true; } TallyOf g_tally[kCount][kSlots]; void ReportTally(uint32_t, uint32_t) {} }
+namespace wc14::match { uint8_t g_on[kCount] = {2, 2, 2, 2, 2}; bool Read(uint32_t) { return true; } TallyOf g_tally[kCount][kSlots]; void ReportTally(uint32_t, uint32_t) {} }
 namespace rex::syscount { void CensusSite(unsigned) {} void Census(unsigned, unsigned long long) {} }
 extern "C" { volatile unsigned long long g_rex_flush_flow_checked, g_rex_ro_checked; }
 #undef REX_INL
@@ -157,12 +189,13 @@ def run(main, have, lost, seed, extra, files=None, timeout=300):
 
 
 def both(main, want, seed, files=None, cut=(), extra=()):
-    """The test twice, vmaddfp in two steps (the PC's) and fused (the Switch's), side by side; the process' exit code."""
+    """The test three times, side by side: vmaddfp in two steps (the PC's), fused, and with the Switch's vrefp too (what runs there);
+    the process' exit code."""
     have, lost = originals(want, cut)
     print(len(have), 'functions; without a definition:', sorted(lost))
-    with cf.ThreadPoolExecutor(2) as ex:
-        res = list(ex.map(lambda e: (e, *run(main, have, lost, seed, [*e, *extra], files)), ([], ['-DTEST_FUSED'])))
+    with cf.ThreadPoolExecutor(3) as ex:
+        res = list(ex.map(lambda e: (e, *run(main, have, lost, seed, [*e, *extra], files)), ([], ['-DTEST_FUSED'], ['-DTEST_SWITCH'])))
     for e, rc, t in res:
-        print('==', 'fused' if e else 'unfused', 'exit', rc)
+        print('==', {'': 'unfused', '-DTEST_FUSED': 'fused', '-DTEST_SWITCH': "the Switch's floats"}[''.join(e)], 'exit', rc)
         print(t)
     return int(any(rc for _, rc, _ in res))

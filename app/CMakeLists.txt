@@ -599,7 +599,7 @@ set(RENUT_SOURCES
     src/cpu/wc14_repeat.cpp
     # wc14-nx (2026-12-24): the keys of the audio thread's hand natives (cpu/hot/wc14_audio_natives.h).
     src/cpu/wc14_audio_natives.cpp
-    # wc14-nx (2026-12-24): the keys and counters of the match's (cpu/hot/wc14_curve_natives.h, wc14_pose_natives.h).
+    # wc14-nx (2026-12-24): the keys and counters of the match's (cpu/hot/wc14_curve_natives.h, wc14_pose_natives.h, wc14_step_natives.h).
     src/cpu/wc14_match_natives.cpp
     # wc14-nx (2026-12-24): the game thread wakes on time from its waits (wc14_wake_priority).
     src/wc14_wake_boost.cpp

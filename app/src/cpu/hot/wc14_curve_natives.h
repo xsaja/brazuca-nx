@@ -20,6 +20,12 @@
 #include <cstdint>
 #include <cstring>
 
+// The Switch's arithmetic: fused multiply-adds, and a vrefp after which one round of Newton is enough (tools/newton_once.py).
+#if (defined(__aarch64__) && defined(REX_VMX_FUSED_MADD) && defined(REX_VMX_FAST_ESTIMATES) && !defined(REX_VMX_ESTIMATE_ONE_STEP)) || \
+    defined(TEST_SWITCH)
+#define WC14_SWITCH_FLOATS 1
+#endif
+
 namespace wc14::match {
 
 using audio::Bits;
@@ -37,7 +43,7 @@ using audio::StoreR;
 using audio::U32;
 using audio::V;
 
-enum : uint32_t { kCurves = 0, kPose = 1, kCount = 2 };
+enum : uint32_t { kCurves = 0, kPose, kHeading, kReplay, kFades, kCount };
 extern uint8_t g_on[kCount];  // 0 not read yet, 1 off, 2 on
 bool Read(uint32_t which);
 [[gnu::always_inline]] inline bool On(uint32_t which) {
@@ -76,12 +82,15 @@ constexpr float kApart = 0x1.0624de0000000p-10f;  // 82 1A 65 E8: 0.001
 constexpr float kSame = 0x1.a36e2e0000000p-14f;   // 82 15 CF 3C: 0.0001, two points closer in time are one
 constexpr uint32_t kTiny = 0x30800000u, kHuge = 0x49800000u;  // 2^-30, 2^20: the values the shape allows, 0 besides
 
-// 1 / x as the game has it: the estimate and two rounds of Newton.
+// 1 / x as the game has it: the estimate and two rounds of Newton, of which the Switch needs one (tools/newton_once.py).
 [[gnu::always_inline]] inline V Inverse(V x) {
   const V one = Splat(1.0f);
   V r = REX_VREFP(x);
   r = REX_VMADDFP(r, REX_VNMSUBFP(r, x, one), r);
-  return REX_VMADDFP(r, REX_VNMSUBFP(r, x, one), r);
+#if !defined(WC14_SWITCH_FLOATS)
+  r = REX_VMADDFP(r, REX_VNMSUBFP(r, x, one), r);
+#endif
+  return r;
 }
 // The vector unit's a * b + c for one number, with its rounding.
 [[gnu::always_inline]] inline float Madd(float a, float b, float c) {

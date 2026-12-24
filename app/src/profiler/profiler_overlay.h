@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdio>
 #include <ctime>
+#include <iterator>
 #include <string>
 
 #include <rex/cvar.h>
@@ -239,6 +240,8 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
     const ImVec2 p1(p0.x + size.x, p0.y + size.y);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(p0, p1, IM_COL32(20, 20, 24, 220));
+    const ImDrawListFlags flags = dl->Flags;
+    dl->Flags &= ~ImDrawListFlags_AntiAliasedLines;
 
     // Unleashed fixes the axis at 0-20 ms for 60 FPS; Banjo runs at 30, so grow to fit (at least 40 ms).
     float top = 40.0f;
@@ -256,13 +259,18 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
     for (size_t s = 0; s < kSeriesCount; ++s) {
       if (!banjo::profiler::HasValue(static_cast<banjo::profiler::Series>(s))) continue;
       const ImU32 col = ImGui::ColorConvertFloat4ToU32(Color(s));
-      ImVec2 pts[kHistoryCount];
-      for (size_t i = 0; i < kHistoryCount; ++i) {
-        const float v = std::min(history_[s][(index_ + i) % kHistoryCount], top);
-        pts[i] = ImVec2(p0.x + size.x * float(i) / float(kHistoryCount - 1), p1.y - (v / top) * size.y);
+      // wc14-nx (2026-12-24, run 57): a point for each four frames, their worst, and plain lines: these curves were half of the
+      // 4.9 % of a core the open panel took from the match.
+      ImVec2 pts[kHistoryCount / 4];
+      for (size_t i = 0; i < std::size(pts); ++i) {
+        const size_t at = (index_ / 4 + i) * 4;  // the groups stay put while the graph moves: a peak keeps its height
+        float v = 0.0f;
+        for (size_t k = 0; k < 4; ++k) v = std::max(v, history_[s][(at + k) % kHistoryCount]);
+        pts[i] = ImVec2(p0.x + size.x * float(i) / float(std::size(pts) - 1), p1.y - (std::min(v, top) / top) * size.y);
       }
-      dl->AddPolyline(pts, int(kHistoryCount), col, 0, 1.5f);
+      dl->AddPolyline(pts, int(std::size(pts)), col, 0, 1.5f);
     }
+    dl->Flags = flags;
     ImGui::Dummy(size);
   }
 

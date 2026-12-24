@@ -3485,3 +3485,4 @@ template <class S>
 // wc14-nx (2026-12-24): the match's (a player's plan of a run, the skeletons' poses), at the end for the same reason.
 #include "cpu/hot/wc14_curve_natives.h"
 #include "cpu/hot/wc14_pose_natives.h"
+#include "cpu/hot/wc14_step_natives.h"

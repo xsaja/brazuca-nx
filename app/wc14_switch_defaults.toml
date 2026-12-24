@@ -239,3 +239,6 @@ switch_thread_priorities = "@8396BE50=0x2D,@8396BEB0=0x2D,XMA Decoder=0x2E,Audio
 switch_thread_cores = "@8396BE50=0x8,@8396BEB0=0x8"
 wc14_wake_priority = 56
 wc14_frame_priority = 58
+# wc14-nx (2026-12-24, console run 57): the thread that works out the match, level with the frame thread and ahead of the workers.
+# In ten second turns within one session it did 25.5 steps a second against 23.7, at no cost in frames or sound.
+wc14_match_priority = 58
