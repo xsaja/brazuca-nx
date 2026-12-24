@@ -794,6 +794,23 @@ times). It gives run 56 24.4 to 25.6 steps a second, by how many waits a step ha
 **A trap in the tests:** the launcher `py` obeys a file's first line: "#!/usr/bin/env python3" is MSYS2's Python here, whose paths (/s/...) the test
 program, a Windows one, cannot open ("no image"). guest_pair.py turns them round now.
 
+### Run 57 on the console (2026-12-24, HANDHELD, GPU 460.8 MHz, stock clocks, build afde4290): the match at 84 %, the priority works
+
+First half of a match, 41 minutes of its clock, no crash. The user: players move as always; faster and slower at times; slow at corners, high balls and crowds of
+players; the close-ups of the stands drop a lot. 25 captures.
+- **Match speed: 25.3 steps a second of 30 (84 %)** over the play. Run 56 had no meter. The same indirect count for both (the 200 Hz limiter's "came in late", which reads
+  too high): 24.4 in run 56, 28.1 in run 57; so run 56 was near 22 (73 %). An inference; the scenes differ.
+- **Priority in turns, real play only** (19 turns raised, 17 not; out/t/pairs57.py): 25.5 against 23.7 steps a second, +1.8, standard error ~0.6. A step 38.0 against 41.6 ms.
+  Frames the same (60.0 fps, 0.03 % over 33 ms), silent gaps the same (0.5 every 10 s), no block missing. To be left on.
+- **Natives:** 171 of 4,194,304 speed plans left to the generated code, 0 of 1,048,576 poses. Workers 82.2 -> 72.5 points, the pose 8.2 -> 3.3 (+1.1 in Gaps).
+- **Slow against fast stretches** (out/t/slow57.py): the workers' jobs 30 -> 34 ms a step, Main 28 -> 29, spread over hundreds of functions: no single culprit, the
+  machine is full (cores 0-2 at ~286 of 300). At corners a step is 48 to 54 ms, 31 to 33 of them on a core.
+- **Main alone needs 27 to 29 ms on a core a step**, of the 33.3 there are: it has to come down too, and its time is flat (the first function 2 %).
+- **Core 3:** ours 33 %, idle 16 %, the rest the system's.
+- **What the tests themselves cost, not measured:** the stack sampler pauses a thread 440 times a second from priority 0x2A; the open panel is 4.9 points (27 % of it the graph's lines).
+- **The stands' close-ups are the GPU's:** 41 to 47 ms a frame at 460 MHz, 26 to 28 of them in the 1280x736 pass (the scene), 10 in the 1280x720 one. The game's steps go down
+  with the frames there (8 to 15 a second, though a step takes 14 ms): the scene itself runs slow. The minigame: 16.7 ms and 60 fps while it waits for START, 23.6 before.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
