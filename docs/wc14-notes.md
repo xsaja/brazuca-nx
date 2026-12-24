@@ -833,8 +833,29 @@ players; the close-ups of the stands drop a lot. 25 captures.
   | sub_83808690, 811 numbers through a curve | `wc14_hand_fades` | 1.7 | 60 k -> 13 k |
 
   The angle was not slow for its 420 instructions but for four reciprocals, each waiting for the last. The ways measured every player's distance before asking for the angle, which leaves out most.
+- **The stands on the GPU** (47 ms a frame at 460 MHz in run 57, of 33): the scene's own pass (1280x736) is 28 of them. The fans and players in close-up are the game's
+  skin shaders: 400 to 620 instructions and 22 to 32 texture reads a pixel as the console specialises them (out/t/live58.py; the generic ones have 1,900 to 3,100). Sixteen
+  of the reads are the soft shadow: a 4 x 4 square of the 1024x1024 map, point sampled (seen in a capture: filters 0 0), compared and weighed in the shader. They are four
+  gathers now (`wc14_shadow_gather`; tools/deko3d_glsl_opt.py pass pcfgather, constant 1411; render/wc14_shadow_gather.h): 32 -> 20 reads and 622 -> 606 instructions in the
+  heaviest, 24 -> 12 and 22 -> 10 in the next two, in 30 shaders. The same texels: tools/tests/shadow_gather_test.py runs the pass's own text on a GTX 1080 Ti, 0 of 268
+  million places differ, and 1,026 of 268 million put on purpose right at an edge. A gather's place is rounded to 1/256 of a texel, not cut: without 1/512 less, 12 % of those
+  at an edge would differ (0.4 % of all). The console's GPU is of the generation before that card's: not tried there yet.
+  Two more shaders with the lookups read a second map's .w and are left alone. With the key off the compiled code is the same as before.
+  **What it saves in ms is not known:** the PC's GPU is not limited by the same thing. The frames' GPU time at the stands says it (47 ms in run 57).
+- **The profiles:** GCC finds a function's counts by its line and shape, so draw.cpp, textures.cpp and pipeline.cpp are changed in place, no line moved. That is not enough: a
+  new call is one more way out, and DrawStateLockedInner and FastDrawLocked lost their profile for it (2,062 arcs for 2,061) until ShadowGatherBit was declared pure. The build
+  hides it (`-Wno-coverage-mismatch`); out/t/syn3.py (renderer files) and out/t/prof58.py (the 12 hot shards) compile with the warning on and the profile where GCC looks for it.
+  Now: none in the renderer, and in the shards only the functions that begin with a native of ours.
+- **The console's shader cache:** the 30 shaders' variants have new texts, so the console would compile them while playing (and draw with the generic ones until then). With
+  the console's `pipeline_list.bin` and `deko3d_shaders.bin`: tools/deko3d_variant_cache.py --list ... --merge ... --generic --wc14-gather makes them on the PC, to go up with
+  the build.
+- **Looked at for the stands and left:** the copies (3.7 screens a frame, 4.7 ms, and 2 ms of depth: a resolve of 1280x720 out of a 1280x736 target is copied, not handed
+  over; the renderer would have to take a part of a target), and the full-screen draw that puts colour and depth back (PS 48D519BB..., 8 instructions once specialised: cheap).
+  The PC's profile by shader (out/t/pcgpu.py, gpusplit.py, gpusum.py) leaves the fetch constants generic, so its order of costs is not the console's.
 - **Expected:** some 8 points of a core of the ~150 of the match (workers and main), so a step to a step and a half a second more (25.3 -> 26 to 27 of 30). An estimate by the model of run 57
   (out/t/fit58.py), which was a little kind last time.
+- **The movies** (the introduction, the stadium's before a match) are VP6 at 1280x720 and 30 images a second (their headers); run 57 showed the stadium's
+  at 28.3. The scenes after it (teams, stands) are drawn, and there the GPU is the limit, not the CPU.
 - **The way to a match on the PC:** the main menu opens on Skill Games; `46:DOWN` before the A at 48 s goes to Kick Off (out/t/capt4.py). A
   first capture of these calls, by mistake, was of a practice drill: only the match's counts here.
 

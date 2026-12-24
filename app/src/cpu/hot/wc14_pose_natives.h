@@ -422,7 +422,9 @@ template <bool kList>
   if (list) {
     V r = REX_VREFP(by);
     r = REX_VMADDFP(r, REX_VNMSUBFP(r, by, one), r);
+#if !defined(WC14_SWITCH_FLOATS)  // the Switch needs one round (tools/newton_once.py)
     r = REX_VMADDFP(r, REX_VNMSUBFP(r, by, one), r);
+#endif
     w.back = N(simde_mm_mul_ps(r, one));
     Bones<true>(w, c, pa, pb, mix, root);
   } else {

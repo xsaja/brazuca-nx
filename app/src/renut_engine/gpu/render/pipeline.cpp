@@ -668,7 +668,7 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
     }
     // ssasr-nx (2026-11-30): sasrt_words[34] bit 0 as 1360 (ssasr_gpu_size_roundtrip's off half: the size round trip
     // kept) and bit 2 as 1378 (ssasr_gpu_pixel_origin_spec: the pixel origin is (0, 0))
-    if (key.sasrt_words[34] & 1u)
+    spec[spec_count] = plume::RenderSpecConstant(1411, 1); spec_count += key.sasrt_words[34] >> 3 & 1u; /* wc14_shadow_gather */ if (key.sasrt_words[34] & 1u)
       spec[spec_count++] = plume::RenderSpecConstant(1360, 1);
     if (key.sasrt_words[34] & 4u)
       spec[spec_count++] = plume::RenderSpecConstant(1378, 1);

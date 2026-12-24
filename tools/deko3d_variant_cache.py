@@ -636,6 +636,8 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS, primary_only=False):
                     spec[1350 + i] = sw[28 + i]
             if sw[34] & 1:  # ssasr-nx (2026-11-30): ssasr_gpu_size_roundtrip's off half, constant 1360
                 spec[1360] = 1
+            if sw[34] & 8:  # wc14-nx (2026-12-24): wc14_shadow_gather, constant 1411
+                spec[1411] = 1
             if sw[34] & 4:  # ssasr-nx (2026-11-30): ssasr_gpu_pixel_origin_spec, constant 1378
                 spec[1378] = 1
             # ssasr-nx (2026-12-01, the Sunshine Tour shader work; render/pipeline.cpp): the stacked layer counts (1400),
@@ -984,6 +986,8 @@ def main():
     ap.add_argument('--round-guess', action='store_true',
                     help="banjo-nx (2026-11-20): for lists made before the GPU rounds, each guessed plain-fetch variant also "
                          "with the rounds' run-time words of its plain fetches (950/958/966 + r) and with 926's bit 31")
+    ap.add_argument('--wc14-gather', action='store_true',
+                    help='each pipeline of the shaders of render/wc14_shadow_gather.cpp also with constant 1411 = 1')
     ap.add_argument('--sasrt-guess', action='store_true',
                     help='sasrt-nx (2026-11-08): each listed pipeline also with the third round\'s guessable key words '
                          '(constant 932 = 5, the register cap of the listed pixel shaders): lists made before them')
@@ -1051,6 +1055,12 @@ def main():
     for path in a.list:
         pipelines += read_list(path, a.blend_skip, tuple(int(x) for x in a.alpha_guess.split(',') if x),
                                primary_only=a.shipped_only)
+    if a.wc14_gather:  # wc14-nx (2026-12-24): a list from before run 58: its shadow lookups' shaders with 1411 = 1 too
+        listed = set(re.findall(r'\{0x([0-9A-F]{16})ull, ', open(os.path.join(
+            ROOT, 'app/src/renut_engine/gpu/render/wc14_shadow_gather.cpp'), encoding='utf-8').read()))
+        added = [(h, {**sp, 1411: 1}) for h, sp in pipelines if h[1] in listed and 1411 not in sp]
+        print(f'deko3d_variant_cache: {len(added)} pipelines of {len({h[1] for h, _ in added})} shaders also with 1411 = 1')
+        pipelines += added
     if a.sasrt_guess:  # sasrt-nx (2026-11-08): the third round's key words as race draws have them (sasrt_guess)
         pipelines += [(h, sasrt_guess(h, sp)) for h, sp in list(pipelines)]
     if a.noearly_ab:  # vivapinata-nx (2026-11-12): each pixel shader's variant also with 976 = 0 (A/B 151's on half)

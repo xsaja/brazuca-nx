@@ -6815,7 +6815,7 @@ u32 g_fetch_owner[d3d::kTextureFetchSlots] = {};
 // banjo-nx (deko3d renderer, docs/deko3d-renderer.md): the sampler words hold the sampler id where a texture handle has
 // it (bit 20 up), so the deko3d shaders make the handle as (texture word & 0xFFFFF) | (sampler word & 0xFFF00000): no
 // shift, and the form Ryujinx's shader translator follows back to the constant buffer (the emulator tests).
-inline u32 SamplerWord(u32 slot) { return IsDeko3DSw() ? slot << 20 : slot; }
+inline u32 SamplerWord(u32 slot) { return IsDeko3DSw() ? slot << 20 | wc14::g_point_sampler[slot] : slot; }  // wc14-nx: bit 0
 
 }  // namespace
 
@@ -12771,7 +12771,7 @@ constexpr u32 kSpecLines =
 // stayed fetches 0-3: a draw whose only change was a type of fetch 4-8 kept the old types, and its pipeline decoded
 // those fetches as the old format.
 constexpr u32 kSpecTextureBits = 0x1FF00000u;
-constexpr u32 kSpecSamplerBits = 0x000FE000u;
+constexpr u32 kSpecSamplerBits = 0x000FE001u;  // wc14-nx (2026-12-24): and bit 0, a point sampler (wc14_shadow_gather.h)
 constexpr u32 kSpecScalars = 20;  // port 461 (ssasr-nx 2026-11-30): + pixel_origin[0-1] and tessellation[3]
 // pgr4-nx (2026-12-08, renut_spec_lines_narrow, A/B 498): the lines each group of the words SpecInputsSame compares lies
 // in, so a compare after lines were written reads only the groups whose lines were (the others hold what the answers
@@ -13745,7 +13745,7 @@ namespace {
       sc.pixel_origin[1] == 0.0f && !std::signbit(sc.pixel_origin[0]) && !std::signbit(sc.pixel_origin[1]))
     s.w[34] |= 4u;
   // ssasr-nx (2026-11-30, ssasr_gpu_base_index_spec): [35] bit 0, the vertex shader's constant 1377: tessellation[3] is 0.
-  static const bool base_on = REXCVAR_GET(ssasr_gpu_base_index_spec);
+  s.w[34] |= wc14::ShadowGatherBit(ps_entry, sc.texture_indices[0], sc.sampler_indices); static const bool base_on = REXCVAR_GET(ssasr_gpu_base_index_spec);
   if (vs_entry && base_on && banjo::renut_gpu::g_ab_off_plain != 314 && banjo::renut_gpu::g_ab_off_plain != 316 &&
       sc.tessellation[3] == 0)
     s.w[35] |= 1u;

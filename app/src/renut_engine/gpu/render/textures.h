@@ -472,3 +472,5 @@ struct TextureMemory {
 TextureMemory TextureMemoryLocked();
 
 } // namespace renut::gpu
+
+#include "renut_engine/gpu/render/wc14_shadow_gather.h"  // wc14-nx (2026-12-24): at the end, so no line above moves

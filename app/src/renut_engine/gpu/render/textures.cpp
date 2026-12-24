@@ -4414,7 +4414,7 @@ uint32_t SamplerSlotUncached(const TextureFetch &fetch, RenderScale lod_scale) {
     }
     return made_at_another_ratio(kLinearClampSamplerSlot);  // port 482
   }
-  auto sampler = s.device->createSampler(desc);
+  auto sampler = s.device->createSampler(desc); wc14::g_point_sampler[slot & 4095] = uint8_t(uint32_t(desc.magFilter == plume::RenderFilter::NEAREST) & uint32_t(desc.minFilter == plume::RenderFilter::NEAREST) & uint32_t(!desc.anisotropyEnabled));  // wc14-nx (wc14_shadow_gather.h)
   if (!sampler)
     return made_at_another_ratio(kLinearClampSamplerSlot);  // port 482
   // Port 954 (hydro-thunder-nx): the sampler census above reports the guest's requests, before the AF floor and the format

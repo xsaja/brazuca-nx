@@ -5609,6 +5609,53 @@ def pass_rawvin(text):
 
 
 SHADER_ROUND = ['nan7e3', 'selarm', 'negabs', 'dowhile2', 'switchif', 'vfetchbound']  # port 538 (pgr3-nx's round; selconst: tried, not kept)
+# ---------------------------------------------------------------------------------------------------------------------
+# pass: pcfgather — the shadow map's sixteen lookups as four gathers, constant 1411 (wc14-nx, 2026-12-24)
+# The game's soft shadow reads sixteen texels, a 4 x 4 square at (-1.5, -0.5, 0.5, 1.5) texels of the place, compares each
+# and weighs them. With a point sampler a lookup at uv + o / size is the texel floor(uv * size + o); a gather at
+# uv - 1 / size is the 2 x 2 square whose first texel is floor(uv * size - 1 - 0.5): the same four. The texture unit rounds
+# a gather's place to 1/256 of a texel (to the nearest, so it can go up to the next texel); 1/512 less makes that a floor.
+# Only where the draw says so (render/wc14_shadow_gather.h): a point sampler and scale code 0, and only shaders that
+# read nothing but .x of each lookup (two of the 32 read a second map's .w: left alone). tools/tests/shadow_gather_test.py checks both, on this PC's GPU, with the text this pass writes.
+_PCF_TAP = re.compile(r'vec4 (_\d+) = texture\((dk_tex_b\d+), ([A-Za-z_]\w*(?:\.xy)?) \+ '
+                      r'\(vec2\((-?[01]\.5)(?:, (-?[01]\.5))?\) / ')
+PCFGATHER_DECL = ('#ifndef SPIRV_CROSS_CONSTANT_ID_1411\n#define SPIRV_CROSS_CONSTANT_ID_1411 0u\n#endif\n'
+                  'const bool g_wc14Gather = SPIRV_CROSS_CONSTANT_ID_1411 != 0u;\n')
+
+
+def pass_pcfgather(text):
+    """Sixteen lookups at the texels of a 4 x 4 square: four gathers where constant 1411 is 1, as before otherwise."""
+    if 'g_wc14Gather' in text:
+        return text
+    taps = []
+    for m in _PCF_TAP.finditer(text):
+        a, o = text.index('texture(', m.start()), text.index('(vec2(', m.start())
+        taps.append((m.start(), a, _paren_end(text, a + 7), m.group(1), m.group(2), m.group(3), float(m.group(4)),
+                     float(m.group(5) or m.group(4)), text[m.end():_paren_end(text, o) - 1]))
+    if not taps or len(taps) % 16:
+        return text
+    out = text
+    for g in reversed([taps[i:i + 16] for i in range(0, len(taps), 16)]):
+        if len({(t[4], t[5], t[8]) for t in g}) != 1 or len({(t[6], t[7]) for t in g}) != 16:
+            return text
+        for t in g:  # the lookup's converted copy, and what is read of it
+            copy = re.search(r'else\s*\{\s*(_\d+) = ' + t[3] + r';\s*\}', text[t[2]:])
+            uses = copy and re.findall(r'\b' + copy.group(1) + r'\b(?! =)(?!;)(\.\w+)?', text[t[2] + copy.end():])
+            if not uses or set(uses) != {'.x'}:
+                return text
+        first, tex, uv, size = g[0][3], g[0][4], g[0][5], g[0][8]
+        for _, a, e, _, _, _, x, y, _ in reversed(g):
+            # A gather's w, z, x, y: the texels (0, 0), (1, 0), (0, 1), (1, 1) of its square.
+            channel = 'wzxy'[(x in (-0.5, 1.5)) + 2 * (y in (-0.5, 1.5))]
+            out = out[:a] + f'g_wc14Gather ? vec4(dk_pcf{first}{int(x > 0)}{int(y > 0)}.{channel}) : {out[a:e]}' + out[e:]
+        at = ('-1.001953125', '0.998046875')  # -1 and 1, less 1/512
+        head = f'vec2 dk_pcf{first}i = vec2(1.0) / {size};\n' + ''.join(
+            f'        vec4 dk_pcf{first}{x}{y} = g_wc14Gather ? textureGather({tex}, {uv} + (vec2({at[x]}, {at[y]}) * '
+            f'dk_pcf{first}i), 0) : vec4(0.0);\n' for x in (0, 1) for y in (0, 1))
+        out = out[:g[0][0]] + head + '        ' + out[g[0][0]:]
+    return insert_globals(out, PCFGATHER_DECL)
+
+
 PASSES = [
     ('scalecodes', pass_scalecodes),
     ('scale1', pass_scale1),
@@ -5685,6 +5732,7 @@ PASSES = [
     ('dmc_pwl_fast', pass_dmc_pwl_fast),  # dmc_devil-nx: DMC_GLSL_PWL_FAST=1 only (NOT exact), no constant
     ('rawvin', pass_rawvin),  # pgr3-nx (2026-12-15): vertex elements out of raw 16-byte inputs, constants 1430-1461
     ('invariant', pass_invariant),  # dishonored-nx (2026-10-30; port 100): vertex shaders, no constant
+    ('pcfgather', pass_pcfgather),  # wc14-nx (2026-12-24): the shadow's sixteen lookups, constant 1411
 ]
 # banjo-nx (2026-10-21): scaled targets (648p / 900p): scale1 and fragscale (1x only) are not in the default.
 # Port 538: selconst (exact, +0.63 % pixel code on PGR3) and negabs (not exact where uam folds 0 * c) are not either.
@@ -5717,6 +5765,7 @@ STAGE_OF['vfetchbound'] = 'vert'  # port 538 (pgr3-nx)
 STAGE_OF['scalespec'] = 'frag'  # ssasr-nx (2026-11-30): the words are the pixel shader's fetches'
 STAGE_OF['vfetch'] = 'vert'  # ssasr-nx (2026-11-30): bound fetches are the vertex shader's
 STAGE_OF['sizert'] = 'frag'  # ssasr-nx (2026-11-30): constant 1360 is set for the pixel shader
+STAGE_OF['pcfgather'] = 'frag'  # wc14-nx (2026-12-24): constant 1411 is set for the pixel shader
 STAGE_OF['porigin'] = 'frag'  # ssasr-nx (2026-11-30): constant 1378 is set for the pixel shader
 STAGE_OF['layers'] = 'frag'  # ssasr-nx (2026-12-01): the pixel shader's fetches
 STAGE_OF['scaledsize'] = 'frag'  # ssasr-nx (2026-12-01): entries 64 + k are the pixel stage's
