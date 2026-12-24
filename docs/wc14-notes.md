@@ -786,8 +786,8 @@ times). It gives run 56 24.4 to 25.6 steps a second, by how many waits a step ha
 | and 10 points less on the workers | 28.2 to 29.6 | 27.9 to 30.0 |
 | and 20 points less, workers 10, main 5, frame thread 5 | 29.8 to 30.0 | 29.7 to 30.0 |
 
-- So 57 should give 89 to 94 % of full speed, and the priority between nothing and 1.5 steps more: the session decides. The rest is ~20
-  points more to take off. The frames do not change in the model (p95 20 ms, p99 21).
+- It is some 5 % kind to run 56 (81 to 85 % of full speed, where the captures gave 76 to 80 %). With that taken off, 57 should be at 85 to 90 %, and
+  the priority between nothing and 5 % more: the session decides. The rest is ~20 points more to take off. The frames do not change in the model (p95 20 ms, p99 21).
 - Main tied to a core of its own is no better than raised alone, and with the frame thread free to go there it is far worse (12 to 17 steps).
 - Main does few of the workers' jobs: 16 of its 62 points at most, none of the plans (out/t/share57.py).
 
