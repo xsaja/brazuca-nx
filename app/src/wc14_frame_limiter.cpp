@@ -41,7 +41,7 @@ REXCVAR_DEFINE_INT32(wc14_frame_limiter_margin_us, 500, "wc14-nx/Pacing",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 REX_EXTERN(__imp__sub_82359A38);
-REX_EXTERN(__imp__sub_823599B0);
+REX_EXTERN(__imp__sub_823599B0);  extern "C" bool Wc14MatchPriorityOn();  // wc14_match_speed.cpp
 
 namespace {
 uint64_t LoadGuestU64(uint8_t *base, uint32_t address) {
@@ -82,11 +82,11 @@ REX_HOOK_RAW(sub_82359A38) {
   const uint64_t guest_hz = rex::chrono::Clock::guest_tick_frequency();
   const uint64_t calls = g_calls.fetch_add(1, std::memory_order_relaxed) + 1;
   int64_t now = int64_t(rex::chrono::ReadGuestClock());
-  if (now < deadline) {
+  const bool raised = Wc14MatchPriorityOn(); if (now < deadline) {  // a raised thread wakes on time, and its yields give the core to nobody below it
     g_waited.fetch_add(1, std::memory_order_relaxed);
     const int64_t left_ns = guest_hz ? int64_t(double(deadline - now) * 1e9 / double(guest_hz)) : 0;
-    if (left_ns > margin_us * 1000)
-      SleepNs(left_ns - margin_us * 1000);
+    if (const int64_t margin_ns = raised ? 100'000 : margin_us * 1000; left_ns > margin_ns)
+      SleepNs(left_ns - margin_ns);
     while ((now = int64_t(rex::chrono::ReadGuestClock())) < deadline)
       SleepNs(0);
   } else if (now - deadline > frequency / 1000) {

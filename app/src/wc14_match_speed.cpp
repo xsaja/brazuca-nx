@@ -1,4 +1,5 @@
-// wc14-nx (2026-12-24, console run 56; docs/wc14-notes.md): how fast the match itself runs, for the log and the panel.
+// wc14-nx (2026-12-24, console run 56; docs/wc14-notes.md): how fast the match itself runs, for the log and the panel; and the
+// priority of the thread that calculates it, with its own test.
 //
 // The game calculates the match in fixed steps, 30 a second by its own settings (product.ini, AI_RUN_AT_30HZ), and draws 60
 // images a second between them. A step still at work when the next is due makes the game drop that one: the match then goes
@@ -7,6 +8,13 @@
 // sub_8236F1C0 is the step's handler, on the game's main thread. r6: the message (byte 0: 0 for a step); r3 + 24: the game
 // object, with the match's time in 1/60 s as doubles at +3440 (all of it) and +3448 (only while it is being played), and the
 // scoreboard's seconds of the half at +4440. The original runs unchanged; nothing of the game's is written.
+//
+// wc14_match_priority: of a step's 41 ms in run 56 the thread was ready for 10 with no core free. At 0x3A, a step above the
+// workers like the frame thread, it has one at once; but the workers it waits for then get less. A model of the kernel's
+// scheduler (out/t/sched57.py) gives it 0 to 1.4 steps a second more, so a session answers it: wc14_match_priority_ab_s
+// seconds of play with it, as many without, in turns; steps, frames and audio of each half are added up apart. (Run 32 had this
+// thread raised all the time, 53 fps and the sound late: before the sound's fixes.)
+#include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/ppc/context.h>
@@ -17,10 +25,23 @@
 #include <cstdint>
 #include <cstring>
 
+#include "wc14_frame_priority.h"
 #include "wc14_match_speed.h"
+
+REXCVAR_DEFINE_INT32(wc14_match_priority, 0, "wc14-nx/Pacing",
+                     "The Switch priority of the thread that calculates the match, while it does (58 = 0x3A: ahead of the game's "
+                     "workers). 0: as the game sets it")
+    .range(0, 0x3B)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(wc14_match_priority_ab_s, 0, "wc14-nx/Pacing",
+                     "wc14_match_priority on and off in turns of this many seconds of play, each half measured (a test). 0: always on")
+    .range(0, 600)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 #if defined(__SWITCH__)
 #include <switch.h>
+
+extern "C" uint64_t RexSwitchPerfRead(unsigned id);  // sdk switch_perf.cpp: a counter's total since the start
 #endif
 
 REX_EXTERN(__imp__sub_8236F1C0);
@@ -37,6 +58,22 @@ struct Window {
   double CoreMs() const { return double(core) * 1e-6 / double(steps); }
 };
 
+// A stretch of play, with what the frame thread and the audio counted in it.
+struct Half {
+  Window play;
+  uint64_t frames = 0, frames_ns = 0, over20 = 0, over33 = 0, gaps = 0, missing = 0;
+
+  void Add(const Half& o) {
+    play.ns += o.play.ns, play.wall += o.play.wall, play.core += o.play.core, play.longest = std::max(play.longest, o.play.longest);
+    play.steps += o.play.steps, play.over += o.play.over;
+    frames += o.frames, frames_ns += o.frames_ns, over20 += o.over20, over33 += o.over33, gaps += o.gaps, missing += o.missing;
+  }
+};
+struct Counters {  // all of it since the start
+  Wc14FrameTotals frames = {};
+  uint64_t gaps = 0, missing = 0;
+};
+
 // All of it is the main thread's own.
 struct State {
   uint64_t start = 0, wall = 0, core = 0;  // the previous step
@@ -44,8 +81,16 @@ struct State {
   Window second, play;
   bool second_played = true;
   double slowest = 0.0;
+
+  Half now, half[2];  // this turn; the others added up, [1]: with the priority
+  Counters last;
+  uint64_t settle = 0;  // nothing is counted until then
+  uint32_t turns = 0;
+  int own = -1;     // the priority to put back; -1: not raised
+  bool on = false;  // this turn is a raised one
 };
 State g;
+std::atomic<uint32_t> g_raised{0};  // the main thread's handle while it is raised
 
 std::atomic<uint64_t> g_at{0};  // when these were set, ns
 std::atomic<float> g_steps{0.0f}, g_step_ms{0.0f}, g_core_ms{0.0f};
@@ -85,10 +130,92 @@ void Add(Window& w, uint64_t interval) {
   ++w.steps;
 }
 
+// ---- the priority
+
+int Wanted() {
+  static const int wanted = [] {
+    const int v = REXCVAR_GET(wc14_match_priority);
+    return v >= 0x2C && v <= 0x3B ? v : 0;
+  }();
+  return wanted;
+}
+
+// Raised, or its own again. At every step: the game may set this thread's priority at any time.
+void Raise([[maybe_unused]] bool on) {
+#if defined(__SWITCH__)
+  if (!on && g.own < 0) return;
+  s32 now = 0;
+  if (R_FAILED(svcGetThreadPriority(&now, CUR_THREAD_HANDLE))) return;
+  if (!on) {
+    if (now == Wanted()) svcSetThreadPriority(CUR_THREAD_HANDLE, u32(g.own));  // else the game has changed it since
+    g.own = -1;
+  } else if (now > Wanted() && R_SUCCEEDED(svcSetThreadPriority(CUR_THREAD_HANDLE, u32(Wanted())))) {
+    g.own = now;
+  }
+  g_raised.store(g.own >= 0 ? threadGetCurHandle() : 0, std::memory_order_relaxed);
+#endif
+}
+
+void Line(const char* what, const Half& h) {
+  const Window& p = h.play;
+  if (!p.steps) return;
+  const double frames = double(std::max<uint64_t>(h.frames, 1)), s = double(p.ns) * 1e-9;
+  REXLOG_INFO("[wc14] match thread priority, {}: {:.0f} s of play, {:.2f} steps a second of 30 ({:.1f} %); a step {:.1f} ms, {:.1f} of them on a "
+              "core, longest {:.0f}, {:.0f} % over 33 ms; {:.1f} fps, {:.2f} / {:.2f} % of the frames over 20 / 33 ms; audio: {:.2f} gaps every "
+              "10 s, {} blocks missing",
+              what, s, p.Rate(), p.Rate() * 100.0 / 30.0, p.StepMs(), p.CoreMs(), double(p.longest) * 1e-6, 100.0 * p.over / p.steps,
+              h.frames_ns ? double(h.frames) * 1e9 / double(h.frames_ns) : 0.0, 100.0 * double(h.over20) / frames,
+              100.0 * double(h.over33) / frames, double(h.gaps) * 10.0 / s, h.missing);
+}
+
+// At a step's start. counted: from the previous one's start, if the match was being played in it; else 0.
+void Priority(uint64_t now, uint64_t counted) {
+  if (!Wanted()) return;
+  static const uint64_t turn = uint64_t(REXCVAR_GET(wc14_match_priority_ab_s)) * kSecond;
+  Counters c;
+  c.frames = Wc14FramesSoFar();
+#if defined(__SWITCH__)
+  c.gaps = RexSwitchPerfRead(34);
+  c.missing = RexSwitchPerfRead(25);
+#endif
+  if (counted && now >= g.settle) {
+    Add(g.now.play, counted);
+    g.now.frames += c.frames.frames - g.last.frames.frames;
+    g.now.frames_ns += c.frames.ns - g.last.frames.ns;
+    g.now.over20 += c.frames.over20 - g.last.frames.over20;
+    g.now.over33 += c.frames.over33 - g.last.frames.over33;
+    g.now.gaps += c.gaps - g.last.gaps;
+    g.now.missing += c.missing - g.last.missing;
+  }
+  g.last = c;
+  if (!g.turns) {  // the first step of the session
+    g.turns = 1;
+    g.on = true;
+    g.settle = now + kSecond;
+  } else if (g.now.play.ns >= (turn ? turn : 60 * kSecond)) {
+    Line(g.on ? "this turn RAISED" : "this turn as before", g.now);
+    g.half[g.on].Add(g.now);
+    g.now = {};
+    if (turn) {
+      g.on = !g.on;
+      g.settle = now + kSecond;
+    }
+    if (++g.turns % 2 || !turn) {
+      Line("all RAISED", g.half[1]);
+      Line("all as before", g.half[0]);
+    }
+  }
+  Raise(g.on);
+}
+
+// ---- the speed
+
 // The previous step, now that the next one starts.
 void Count(uint64_t now, uint32_t clock) {
   const uint64_t interval = now - g.start;
-  if (!g.start || interval > kSecond / 2) {  // the first one, or a load in between
+  const bool first = !g.start || interval > kSecond / 2;  // the first one, or a load in between
+  Priority(now, first || !g.played ? 0 : interval);
+  if (first) {
     g.second = {};
     g.second_played = true;
     return;
@@ -141,5 +268,16 @@ bool Wc14MatchSpeed(Wc14MatchSpeedNow& out) {
   out.steps = g_steps.load(std::memory_order_relaxed);
   out.step_ms = g_step_ms.load(std::memory_order_relaxed);
   out.core_ms = g_core_ms.load(std::memory_order_relaxed);
+  out.raised = g_raised.load(std::memory_order_relaxed) != 0;
   return true;
+}
+
+extern "C" bool Wc14MatchPriorityOn() {
+#if defined(__SWITCH__)
+  const uint32_t raised = g_raised.load(std::memory_order_relaxed);
+  if (!raised || raised != threadGetCurHandle()) return false;
+  if (NowNs() - g.start < kSecond) return true;
+  Raise(false);  // the next step raises it again
+#endif
+  return false;
 }

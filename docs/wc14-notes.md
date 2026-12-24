@@ -755,6 +755,45 @@ panel's title has the time of day, for the captures (the user's request).
 - The third worker (sub_8240E788, the replay's RefPack) cannot go to core 3 as it is: it also takes jobs the frame thread may wait for (sub_8303ABD0).
 - Main XThread at 0x3A beside the frame thread: worth its test only with these cuts (run 32 was before the sound's fixes).
 
+### For run 57: the speed plans and the skeletons by hand, the match thread's priority in turns (2026-12-24, written, not built)
+
+All for the 30 steps a second.
+
+- **A player's plan of a run** (sub_82955020, with sub_82954750, 82953F70, 82952170 and the rest it calls): app/src/cpu/hot/wc14_curve_natives.h, key
+  wc14_hand_curves. tools/tests/curve_natives_test.py against the generated code, both forms of the multiply-add, three seeds: 0 different in
+  ~684,000 calls; of the 34,500 a real match made, 34,496 compared and 4 left to the generated code. ~500 instructions in a usual call. A
+  guess: 14 -> 3 to 4 points of a core.
+- **A skeleton's pose** (sub_825A5448, with sub_825A0720 and sub_825A0A18 in it): app/src/cpu/hot/wc14_pose_natives.h, key wc14_hand_pose, four bones at
+  a time. tools/tests/pose_natives_test.py: 0 different in ~254,000 calls (22 million bones), the 2,760 of a real match all compared. 105 instructions
+  a bone on the Switch, 406 before. A guess: 8.2 -> 2 to 2.5.
+- tools/match_natives.py (in tools/post_codegen.py) puts both calls in the hot headers. The log counts them: "[hot] match native ... left to the
+  generated code". Mistakes planted on purpose: the pose's test found four of four; the curves' test missed one of the checks until it was
+  given time for made-up calls after the match's own, and "below or equal" for "below" only makes more calls be left (read, not run).
+- **The match thread's priority** (app/src/wc14_match_speed.cpp, keys wc14_match_priority, wc14_match_priority_ab_s; 0 = off, the built-in value):
+  Main XThread at 0x3A while it makes steps, 10 s of play with it and 10 without, in turns. The log adds up each half: "[wc14] match thread
+  priority, all RAISED / all as before", steps a second, a step's length, frames, audio. Its own priority comes back a second after the last
+  step (looked at in the 200 Hz limiter, whose margin is 100 us while raised). A raised thread that yields does not starve the others: after 16
+  quick yields each one sleeps 100 us (switch_yield_backoff; 500 yields and 200 sleeps a second in run 56). Turns, menus and the game setting the
+  priority itself: run on the PC against a made-up kernel (out/t/chk57/prio.cpp).
+
+**What to expect: a model, not a measurement** (out/t/sched57.py, sens57.py: Horizon's queues, its 10 ms tick, the match's threads with run 56's
+times). It gives run 56 24.4 to 25.6 steps a second, by how many waits a step has (measured there: 24.4 at most):
+
+| steps a second | own priority | raised |
+|---|---|---|
+| run 56 | 24.4 to 25.6 | 24.2 to 26.2 |
+| 57, both natives | 26.6 to 28.1 | 26.5 to 29.6 |
+| and 10 points less on the workers | 28.2 to 29.6 | 27.9 to 30.0 |
+| and 20 points less, workers 10, main 5, frame thread 5 | 29.8 to 30.0 | 29.7 to 30.0 |
+
+- So 57 should give 89 to 94 % of full speed, and the priority between nothing and 1.5 steps more: the session decides. The rest is ~20
+  points more to take off. The frames do not change in the model (p95 20 ms, p99 21).
+- Main tied to a core of its own is no better than raised alone, and with the frame thread free to go there it is far worse (12 to 17 steps).
+- Main does few of the workers' jobs: 16 of its 62 points at most, none of the plans (out/t/share57.py).
+
+**A trap in the tests:** the launcher `py` obeys a file's first line: "#!/usr/bin/env python3" is MSYS2's Python here, whose paths (/s/...) the test
+program, a Windows one, cannot open ("no image"). guest_pair.py turns them round now.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

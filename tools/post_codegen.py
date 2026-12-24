@@ -609,6 +609,8 @@ def main():
     run(tool('repeat_census.py'), '--gen', gen)
     # wc14-nx (2026-12-24): the audio thread's hand natives asked first in its hot copies (tools/audio_natives.py); no line added.
     run(tool('audio_natives.py'), '--gen', gen)
+    # wc14-nx (2026-12-24): the match's hand natives, a player's plan of a run and the skeletons' poses, in the same way.
+    run(tool('match_natives.py'), '--gen', gen)
     config = open(os.path.join(APP, 'renut_config.toml'), encoding='utf-8').read()
     extras = [name for key, name in (('non_volatile_as_local', 'non-volatile locals'), ('non_argument_as_local', 'non-argument locals'),
                                      ('fp_mode_lookahead', 'fp mode lookahead'), ('div_inline', 'CPU rounds 1-3'))

@@ -3482,3 +3482,6 @@ template <class S>
 #include "cpu/hot/sdk/katamari_sdk_natives.h"
 // wc14-nx (2026-12-24): the audio thread's; at the end, so no line of this file moves (the PGO profile goes by line).
 #include "cpu/hot/wc14_audio_natives.h"
+// wc14-nx (2026-12-24): the match's (a player's plan of a run, the skeletons' poses), at the end for the same reason.
+#include "cpu/hot/wc14_curve_natives.h"
+#include "cpu/hot/wc14_pose_natives.h"

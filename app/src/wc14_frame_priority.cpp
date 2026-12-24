@@ -13,6 +13,7 @@
 #include <rex/logging.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 
 #include "wc14_frame_priority.h"
@@ -26,6 +27,28 @@ REXCVAR_DEFINE_INT32(wc14_frame_priority_ab_s, 0, "wc14-nx/Pacing",
                      "wc14_frame_priority on and off in turns of this many seconds of play, each half measured (a test). 0: always on")
     .range(0, 600)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace {
+std::atomic<uint64_t> g_frames{0}, g_frames_ns{0}, g_frames_over20{0}, g_frames_over33{0};
+
+// The frame thread alone writes them.
+void CountFrame(uint64_t now_ns, int cap) {
+  static uint64_t last = 0;
+  const uint64_t ns = last && cap == 60 ? now_ns - last : 0;
+  last = cap == 60 ? now_ns : 0;
+  if (!ns || ns >= 500'000'000) return;  // a load
+  const auto add = [](std::atomic<uint64_t>& n, uint64_t by) { n.store(n.load(std::memory_order_relaxed) + by, std::memory_order_relaxed); };
+  add(g_frames, 1);
+  add(g_frames_ns, ns);
+  if (ns > 20'000'000) add(g_frames_over20, 1);
+  if (ns > 33'400'000) add(g_frames_over33, 1);
+}
+}  // namespace
+
+Wc14FrameTotals Wc14FramesSoFar() {
+  return {g_frames.load(std::memory_order_relaxed), g_frames_ns.load(std::memory_order_relaxed), g_frames_over20.load(std::memory_order_relaxed),
+          g_frames_over33.load(std::memory_order_relaxed)};
+}
 
 #if defined(__SWITCH__)
 #include <switch.h>
@@ -99,6 +122,7 @@ void Forget() {
 }  // namespace
 
 extern "C" void Wc14FramePriorityTick(uint64_t now_ns, uint64_t own_ns, int cap) {
+  CountFrame(now_ns, cap);
   static const int wanted = [] {
     const int v = REXCVAR_GET(wc14_frame_priority);
     return v >= 0x2C && v <= 0x3B ? v : 0;
@@ -170,6 +194,6 @@ extern "C" void Wc14FramePriorityWake(int64_t woke_ns, int64_t back_ns) {
   h.late_ns += uint64_t(back_ns);
 }
 #else
-extern "C" void Wc14FramePriorityTick(uint64_t, uint64_t, int) {}
+extern "C" void Wc14FramePriorityTick(uint64_t now_ns, uint64_t, int cap) { CountFrame(now_ns, cap); }
 extern "C" void Wc14FramePriorityWake(int64_t, int64_t) {}
 #endif

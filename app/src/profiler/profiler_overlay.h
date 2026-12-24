@@ -138,8 +138,8 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
       // wc14-nx (2026-12-24): a full machine slows the match down, not the frame rate (wc14_match_speed.cpp).
       if (Wc14MatchSpeedNow m; Wc14MatchSpeed(m)) {
         ImGui::TextColored(m.steps < 28.5f ? ImVec4(1.00f, 0.45f, 0.35f, 1.0f) : ImVec4(0.40f, 1.00f, 0.40f, 1.0f),
-                           "Match speed: %.0f%% (%.1f of 30 steps a second), a step %.1f ms, %.1f on a core", m.steps / 0.3f,
-                           m.steps, m.step_ms, m.core_ms);
+                           "Match speed: %.0f%% (%.1f of 30 steps a second), a step %.1f ms, %.1f on a core%s", m.steps / 0.3f,
+                           m.steps, m.step_ms, m.core_ms, m.raised ? ", first in line" : "");
       }
       const auto& p = last_pacing_;
       ImGui::Text("Frame pacing (last %d game frames): best %.1f ms, worst %.1f ms, median %.1f ms",
