@@ -811,7 +811,7 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **The stands' close-ups are the GPU's:** 41 to 47 ms a frame at 460 MHz, 26 to 28 of them in the 1280x736 pass (the scene), 10 in the 1280x720 one. The game's steps go down
   with the frames there (8 to 15 a second, though a step takes 14 ms): the scene itself runs slow. The minigame: 16.7 ms and 60 fps while it waits for START, 23.6 before.
 
-### For run 58 (written 2026-12-24, not built)
+### For run 58 (written and built 2026-12-24, not played yet)
 
 - **The match thread's priority** (`wc14_match_priority`) at 58 for good; no more turns (run 57: +1.8 steps a second).
 - **What the tests cost, off:** `renut_gpu_profile = 0`, `switch_profile_stacks = false` in the test toml. The panel's graph draws 64 points a line (the worst of each four
