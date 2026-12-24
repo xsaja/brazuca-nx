@@ -631,6 +631,22 @@ argument registers and of the memory it reads through them, in a set of that win
   to go in. `frame_cap_catch_up` already is the accumulator, without skipping draws; the match held ~60 steps a second in most
   windows (51.4 and 57.6 the worst), so what is felt is mostly uneven frames, not lost time.
 
+### Console run 54 (2026-12-24): docked, stock clocks, the wake fix
+
+3.5 minutes, only ~50 s of match (five 10 s windows), no crash, late audio blocks 0.
+- **The wake fix helps, not all the way:** limiter waits over 17 ms in 3 of the 29 slowest frames listed (10 %; run 53 40 %), Swap waits
+  over 10 ms in none (run 53 8 of 144). Over 33 ms 1.9 % (2.6-2.7 % before), p99 35.8 ms (36.8-37.0). A short sample.
+- **Left:** 5-12 % of the limiter's waits in the match still end over 2 ms late, 7 ms in the mean, 25 at most (measured after the
+  thread's own priority is back). Likely, not proven: "Audio DSP" (0x3A, 46 % of a core) was on that core; the frame thread wakes
+  over it at 0x39, goes back to 0x3B and waits for its burst to end. The same can happen anywhere in the frame.
+- **The frame thread is not Main XThread.** The one that calls the limiter and Swap is a 0x824376F0 thread (57 % CPU; seen at 0x39 in the
+  profile). Run 32 raised Main XThread (60 %), another thread. The frame thread above the workers all the time is untried. Its
+  frames: ~15 ms outside its known waits, 9.6 ms of them on a core.
+- **Core 3 has no room** for Audio DSP: 6.6 % idle (33 % ours, the rest the system's).
+- **Silent gaps: 21 and 75** in the last two match windows (the last one, 16.6 s, holds the way out of the game). To watch.
+- Proposed for run 55: the frame thread at 0x3A, switched on and off every 20-30 s in the match with the frames and the audio counted
+  apart for each half, so one session compares both.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
