@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <ctime>
 #include <string>
 
 #include <rex/cvar.h>
@@ -20,6 +21,7 @@
 #include "renut_engine/overlays/app_imgui.h"  // renut-ultimate (port 66)
 #include "renut_engine/perf/frame_stats.h"
 #include "profiler/profiler.h"
+#include "wc14_match_speed.h"
 #if REX_PLATFORM_SWITCH
 #include "profiler/switch_cpu_profiler.h"
 extern "C" bool RexSwitchPerfStacksActive(void);
@@ -66,7 +68,8 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 10.0f, 10.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.75f);
     bool open = true;
-    if (ImGui::Begin("Profiler", &open, kPassive)) {
+    // wc14-nx (2026-12-24): the time of day in the title, to find a screen capture's moment in the log.
+    if (ImGui::Begin(ClockTitle().c_str(), &open, kPassive)) {
       ImGui::SetWindowFontScale(scale);
       DrawGraph();
 
@@ -132,6 +135,12 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
         pacing_age_ = 0.0f;
         last_pacing_ = renut::frame_stats::GetPacingSnapshot();
       }
+      // wc14-nx (2026-12-24): a full machine slows the match down, not the frame rate (wc14_match_speed.cpp).
+      if (Wc14MatchSpeedNow m; Wc14MatchSpeed(m)) {
+        ImGui::TextColored(m.steps < 28.5f ? ImVec4(1.00f, 0.45f, 0.35f, 1.0f) : ImVec4(0.40f, 1.00f, 0.40f, 1.0f),
+                           "Match speed: %.0f%% (%.1f of 30 steps a second), a step %.1f ms, %.1f on a core", m.steps / 0.3f,
+                           m.steps, m.step_ms, m.core_ms);
+      }
       const auto& p = last_pacing_;
       ImGui::Text("Frame pacing (last %d game frames): best %.1f ms, worst %.1f ms, median %.1f ms",
                   p.count, p.best_ms, p.worst_ms, p.median_ms);
@@ -196,6 +205,19 @@ class ProfilerOverlayDialog : public rex::ui::ImGuiDialog {
         ImVec4(1.00f, 0.90f, 0.30f, 1.0f),  // Render thread (Renut's renderer)
     };
     return kColors[s % (sizeof(kColors) / sizeof(kColors[0]))];
+  }
+
+  static std::string ClockTitle() {
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#if defined(_WIN32)
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char title[64];
+    std::snprintf(title, sizeof(title), "Profiler  %02d:%02d:%02d###Profiler", local.tm_hour, local.tm_min, local.tm_sec);
+    return title;
   }
 
   double Average(size_t s) const {

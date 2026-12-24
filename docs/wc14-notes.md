@@ -581,7 +581,7 @@ a new profile. wc14.toml: the TU1 addresses, GPU and thread profiles on as in pr
   switch_thread_cores.
 - **Priorities checked and left alone:** "Audio DSP" stays at 0x3A (silent gaps 13 -> 3.6 every 10 s from run 33 to 34;
   different builds and modes, so not a clean comparison). Main XThread stays at 0x3B (run 32 with 0x3A: 53 fps, 403 late
-  blocks).
+  blocks; what the match's own speed did was not looked at: run 56).
 
 ### Console run 52 (2026-12-23): run 51's NRO with the helper's priority (toml only)
 
@@ -628,8 +628,9 @@ argument registers and of the memory it reads through them, in a set of that win
   raised only while it waits, its own back on waking; the log's "[wc14] limiter waits" line counts the late ones (run 32's 0x3A all the time was worse).
 - **The intro's stands close-up:** 21-23 fps with the GPU at 99 % at 460 MHz: GPU-bound (phase 4).
 - **Time step (an outside suggestion):** 110 functions load the constant 1/60 and 314 load 60, so a variable step has no single place
-  to go in. `frame_cap_catch_up` already is the accumulator, without skipping draws; the match held ~60 steps a second in most
-  windows (51.4 and 57.6 the worst), so what is felt is mostly uneven frames, not lost time.
+  to go in. `frame_cap_catch_up` already is the accumulator, without skipping draws; **wrong, see run 56:** "the match held ~60 steps a second in
+  most windows, so what is felt is mostly uneven frames, not lost time" counted drawn frames. The match has 30 steps a second and
+  loses some of them.
 
 ### Console run 54 (2026-12-24): docked, stock clocks, the wake fix
 
@@ -715,6 +716,44 @@ in both halves. Default 0 in the code; the toml of run 55 turns it on (out/t/wc1
 - **12:33:36 to 12:34:36 of run 55:** the game asked for 30 itself (presentation interval 2), the load of a match; the frame thread
   was at 0x3B in its three windows without a wait: the turn without the priority, which does not change at a 30 cap. With the priority
   at a 30 cap (12:27:52 to 12:28:32, a lighter load) the 99th percentile was 37 to 46 ms, here 57 to 61. Likely, not proved.
+
+### Run 56 on the console (2026-12-24, docked, stock clocks, build 23a4c4a3): 59.9 fps, and the match itself runs slow
+
+First half of a match, no crash. The user: slow motion at times; 13 captures at those moments.
+- **The compressor's native works:** 524,288 calls, 0 declined. Sound thread 45.2 -> **35.1 % of a core**. Declined by the others: filter 1 22.5 %,
+  filter 2 38.6 %, interpolation 9.1 %, one channel 0.
+- **The frame thread kept its priority** (raised again 0 times). 540 s at the 60 cap: 59.9 fps, p95 23.0, p99 27.5 ms, 0.17 % over 33 ms; 0.44 silent gaps
+  every 10 s, 12 blocks missing, all in the first two minutes. The match captures show 59.9-60.1 fps: what is slow is not the picture.
+
+**The match has 30 steps a second and loses 20-25 % of them.**
+- The game's own settings (product.ini in datax.big): `AI_RUN_AT_30HZ = 1`. The input thread asks for a step every 33.3 ms, Main XThread makes
+  it (sub_8236F1C0 -> sub_8236E880: 2/60 s more at game + 3440), the frame thread draws 60 images between the snapshots. A step still at work when
+  the next is asked for makes that one be dropped (queue sub_8292E9B8, room for 1): the match goes slower, the picture does not.
+- **Full speed, measured on the PC** (first disc's build, the game's memory read from outside, halves of 6 minutes, the default): 30.07 steps and 7.5 s of the
+  scoreboard's clock a second.
+- **The console, by the captures' clocks:** 4.8 to 6.0 s a second, 5.7 in the mean without the cutscenes: 64 to 80 %, 76 % in the mean (if its halves are
+  of 6 minutes too).
+- **The console, by its log, whatever the half's length:** at most 24.4 steps a second from 14:34:51 to 14:41:07 (the 200 Hz limiter's "came in late":
+  9,169 in 376 s, a step's turn of the main loop is always late): 81 % at most.
+- **Why:** Main XThread has no time left in the match, 0.8 % of its samples at its idle point (menus 91 %). At ~24 steps a second a step lasts ~42 ms: 27 on a
+  core, 5 waiting for the workers, 10 ready with no core free.
+- **The bill** (points of a core, cores 0-2, 300 in all, 284 used): fixed ~134 (frame 58.5, sound 35, render 25.6, FE 8.4, panel 4.5); the match ~150 at 24 steps
+  (Main 62.3, two workers 82.2, the third worker 5.9). At 30 steps it would be ~325: **~30 points too many**. Priority alone gives 26 steps at the
+  very most. An estimate: it takes all the workers' time as the match's.
+
+**In the code since, not built:** app/src/wc14_match_speed.cpp counts the steps (a hook on sub_8236F1C0, nothing written): a log line every 10 s of play
+("[wc14] match speed: ...", steps a second, a step's length and its time on a core), and the first line of the lower panel. The upper
+panel's title has the time of day, for the captures (the user's request).
+
+**Where the points are** (tools: out/t/self56.py, hotpc.py):
+- **The players' speed curves, 16.0** on the workers: sub_82953F70 9.4, sub_82952170 2.6, sub_82954750 1.4, sub_82955450 0.9, sub_82955020 0.7... 57,000 calls a second of ~2.5
+  us. Straight-line pieces of at most 16 points, integrated and cut one number at a time, but each number goes through memory as a vector of four.
+  A native that keeps them in registers, checked bit for bit against the generated code as the audio's: a guess, 16 -> 6.
+- **The skeletons' interpolation, 8.2** on the frame thread (sub_825A5448, with sub_825A0720 and sub_825A0A18 in it): half floats widened by hand, unaligned
+  loads in two halves. A native: a guess, 8 -> 4.
+- The panel itself, 4.5, only while it is open. The filters' declined calls, ~2.
+- The third worker (sub_8240E788, the replay's RefPack) cannot go to core 3 as it is: it also takes jobs the frame thread may wait for (sub_8303ABD0).
+- Main XThread at 0x3A beside the frame thread: worth its test only with these cuts (run 32 was before the sound's fixes).
 
 ## The black stands: the crowd is a resolve the CPU reads
 
