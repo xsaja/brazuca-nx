@@ -683,6 +683,19 @@ wc14_frame_priority (58 = 0x3A), alternating with its own every wc14_frame_prior
 in woke late / lost the core after, silent gaps. The audio thread goes to 0x39 to stay ahead of it and the wait's boost to 0x38 (56),
 in both halves. Default 0 in the code; the toml of run 55 turns it on (out/t/wc14_prueba55.toml).
 
+### Run 55 on the console (2026-12-24, docked, stock clocks): the priority works, the compressor's native never ran
+
+- **Frame thread at 0x3A:** the two pairs of halves that are all match (12:29:33-12:31:55, 50 s each side): over 33 ms **3 of 3,001
+  frames raised, 71 of 2,992 as before**; over 20 ms 398 / 746; silent gaps 5 / 33. The report's running totals hide it: the raised
+  half of the second pair has the way into the match in it (132 frames over 33 ms). No late wake in either half.
+- **Sound thread 47.4 (run 53) -> 45.2 % of a core.** sub_83912230 2.95 -> 0.68, sub_83925248 1.56 -> 1.18, sub_83925800 (the
+  interpolation) 3.86 -> 2.82. sub_8392CDF8 9.1 -> 9.2: its samples are in the original's code.
+- **Why:** the side input (r6) is there in 94 % of the calls (972,497 of 1,035,022) and gives the detector's samples for 98.9 % of the
+  channels. It was read the other way round (6 %) and Compressor() declines r6 != 0. The PC test could not see it: it makes its own calls.
+  **To do:** the detector's input from the side (r6 + 16, 1024 bytes a channel, sub_8391FC70 before and its release after), and a count
+  of declined calls in the log of every native.
+- Not explained: 12:33:36-12:34:36, cap at 30 with p99 57-61 ms.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
