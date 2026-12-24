@@ -623,8 +623,9 @@ argument registers and of the memory it reads through them, in a set of that win
   filters with state behind pointers the hash does not follow: not proven repeats.
 - **The limiter oversleeps.** At a 60 cap it never plans more than 16.7 ms, yet in 58 of the 144 slowest frames listed (40 %; run 51
   25 %, run 52 27 %) it took more, 25 ms in the mean, 38 at most. Those frames' own work: median 17 ms. Likely cause: the
-  main thread wakes at 0x3B on cores 0-2, all full, and waits behind the workers' 10 ms turns. Proposed, not written: raise
-  its priority only for the limiter's sleep and put it back on waking (run 32's 0x3A all the time was worse).
+  main thread wakes at 0x3B on cores 0-2, all full, and waits behind the workers' 10 ms turns. Written for run 54
+  (`wc14_wake_priority`, app/src/wc14_wake_boost.cpp; Swap's wait too, 20 ms and more for a render thread of 4): its priority
+  raised only while it waits, its own back on waking; the log's "[wc14] limiter waits" line counts the late ones (run 32's 0x3A all the time was worse).
 - **The intro's stands close-up:** 21-23 fps with the GPU at 99 % at 460 MHz: GPU-bound (phase 4).
 - **Time step (an outside suggestion):** 110 functions load the constant 1/60 and 314 load 60, so a variable step has no single place
   to go in. `frame_cap_catch_up` already is the accumulator, without skipping draws; the match held ~60 steps a second in most
