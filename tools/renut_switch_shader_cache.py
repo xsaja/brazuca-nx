@@ -31,7 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # another drive than app/ stays absolute.
 def incbin_path(path, root=ROOT):
     path = os.path.abspath(path)
-    if os.environ.get('RENUT_INCBIN_RELATIVE', '1') != '0':
+    if os.environ.get('RENUT_INCBIN_RELATIVE', '0') != '0':  # wc14-nx: off, the LTO link has no -Wa,-I
         try:
             rel = os.path.relpath(path, os.path.join(root, 'app'))
         except ValueError:

@@ -29,16 +29,21 @@ def check(cond, what):
         print('FAIL:', what)
 
 
-os.environ.pop('RENUT_INCBIN_RELATIVE', None)
+# wc14-nx (2026-12-24): the absolute path is the default here: with -flto the assembler runs at the link, which has no
+# -Wa,-I (run 58's first link failed so).
 for name in ('deko3d_shader_package', 'renut_switch_shader_cache'):
     mod = importlib.import_module(name)
     app = os.path.join(ROOT, 'app')
+    os.environ['RENUT_INCBIN_RELATIVE'] = '1'
     check(mod.incbin_path(os.path.join(app, 'out', 'renut_switch', 'deko3d_glsl.bin')) == 'out/renut_switch/deko3d_glsl.bin',
           f'{name}: a file under app/ relative to app/')
     check(mod.incbin_path(os.path.join(ROOT, 'scratch', 'x.bin')) == '../scratch/x.bin', f'{name}: outside app/: ../')
-    os.environ['RENUT_INCBIN_RELATIVE'] = '0'
-    got = mod.incbin_path(os.path.join(app, 'out', 'renut_switch', 'deko3d_glsl.bin'))
-    check(os.path.isabs(got) and '\\' not in got, f'{name}: RENUT_INCBIN_RELATIVE=0 absolute, forward slashes ({got})')
+    for off in ('0', None):
+        os.environ.pop('RENUT_INCBIN_RELATIVE', None)
+        if off:
+            os.environ['RENUT_INCBIN_RELATIVE'] = off
+        got = mod.incbin_path(os.path.join(app, 'out', 'renut_switch', 'deko3d_glsl.bin'))
+        check(os.path.isabs(got) and '\\' not in got, f'{name}: RENUT_INCBIN_RELATIVE={off} absolute, forward slashes ({got})')
     os.environ.pop('RENUT_INCBIN_RELATIVE', None)
 
 cm = open(os.path.join(ROOT, 'app', 'cmake', 'banjo_renut_gpu.cmake'), encoding='utf-8').read()
