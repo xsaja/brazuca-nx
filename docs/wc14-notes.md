@@ -613,6 +613,23 @@ argument registers and of the memory it reads through them, in a set of that win
 - `tools/repeat_census.py` puts the calls in the generated code. The callee is declared pure: with an ordinary call GCC adds an edge
   for a call that may not return, and the functions lose their PGO profile (checked both ways with sub_82D33FA0).
 
+### Console run 53 (2026-12-24): handheld, stock clocks, the curve cut and the census
+
+8 minutes, first half to 23', no crash, late audio blocks 0, silent gaps 4.3 every 10 s. The user: better, still heavy at times.
+- **Frames:** mean 16.8 ms, p90 26.8, p99 36.8, 2.6 % over 33 ms: as runs 51 and 52 (docked). GPU 12 ms in the match.
+- **The curve cut works:** those functions 3.5 -> 2.4 % of all the CPU (the forecast was -1.2 %). The census costs 0.3 %.
+- **The census found no large cut.** What repeats is small: sub_836C3BA8 (88 % same input, 79 % in a row, 0.4 % CPU of its own),
+  sub_836C38D8 (91 %, 0.7 %), sub_82F63E40 (87 %, 0.25 %). sub_8392CDF8 (57 %, 2.8 %) and sub_83927698 (56 %, 1.4 %) are audio
+  filters with state behind pointers the hash does not follow: not proven repeats.
+- **The limiter oversleeps.** At a 60 cap it never plans more than 16.7 ms, yet in 58 of the 144 slowest frames listed (40 %; run 51
+  25 %, run 52 27 %) it took more, 25 ms in the mean, 38 at most. Those frames' own work: median 17 ms. Likely cause: the
+  main thread wakes at 0x3B on cores 0-2, all full, and waits behind the workers' 10 ms turns. Proposed, not written: raise
+  its priority only for the limiter's sleep and put it back on waking (run 32's 0x3A all the time was worse).
+- **The intro's stands close-up:** 21-23 fps with the GPU at 99 % at 460 MHz: GPU-bound (phase 4).
+- **Time step (an outside suggestion):** 110 functions load the constant 1/60 and 314 load 60, so a variable step has no single place
+  to go in. `frame_cap_catch_up` already is the accumulator, without skipping draws; the match held ~60 steps a second in most
+  windows (51.4 and 57.6 the worst), so what is felt is mostly uneven frames, not lost time.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
