@@ -212,7 +212,7 @@ banjo_renut_dynamic_up_s = 1.0
 banjo_system_core = 1
 banjo_system_core_compiles = false
 banjo_system_core_uam = false  # port 254: compiles on core 2 (the user, 2026-11-22)
-banjo_system_core_xma = false
+banjo_system_core_xma = true
 banjo_system_core_mixer_priority = 45
 banjo_forwarder_program_id = "0100080021954000"
 banjo_renut_host_packets = false
@@ -232,3 +232,10 @@ input_menu_combo = "LSTICK+RSTICK"
 # wc14-nx (2026-12-13, the missing crowd): the crowd cards are instanced (4-vertex card, the vertex shader takes
 # the fan from the index), so their indices run past stream 0 on purpose; the cut left one card a batch. Off: drawn whole.
 ssasr_oob_triangles = false
+# wc14-nx (2026-12-24, console runs 51 to 55, docs/wc14-notes.md): the priorities and cores the match was measured with; until
+# run 56 only the SD card's wc14.toml had them. They go together: the sound thread (0x39) must stay ahead of the frame thread
+# (58 = 0x3A), which is ahead of the game's workers (0x3B).
+switch_thread_priorities = "@8396BE50=0x2D,@8396BEB0=0x2D,XMA Decoder=0x2E,Audio DSP=0x39"
+switch_thread_cores = "@8396BE50=0x8,@8396BEB0=0x8"
+wc14_wake_priority = 56
+wc14_frame_priority = 58

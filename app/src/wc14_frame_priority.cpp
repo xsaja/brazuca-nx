@@ -60,6 +60,7 @@ struct State {
   bool on = false;
   uint64_t last = 0, played = 0, settle = 0, gaps = 0, missing = 0;
   uint32_t halves = 0;
+  uint32_t again = 0;  // times the priority was found lowered and raised again
 };
 State g;
 
@@ -86,6 +87,7 @@ void Report() {
                 h.Percentile(0.99), 100.0 * double(h.over20) / n, 100.0 * double(h.over33) / n, 100.0 * double(h.over50) / n, h.waits,
                 h.woke_late, h.lost_core, double(h.late_ns) * 1e-6, double(h.gaps) * 10.0 / s, h.missing);
   }
+  REXLOG_INFO("[wc14] frame thread priority: found lowered and raised again {} times so far", g.again);
 }
 
 // Between two counted stretches the audio's counters move without us.
@@ -113,6 +115,15 @@ extern "C" void Wc14FramePriorityTick(uint64_t now_ns, uint64_t own_ns, int cap)
     g.settle = now_ns + kSecond;
     REXLOG_INFO("[wc14] the frame thread at priority 0x{:X} (it was 0x{:X}){}", wanted, g.own, turn ? ", in turns with its own" : "");
     return;
+  }
+  // The game may set this thread's priority at any time, and with it always on nothing else would raise it again (in run
+  // 55 each turn did). One system call a frame.
+  if (g.on) {
+    s32 now = 0;
+    if (R_SUCCEEDED(svcGetThreadPriority(&now, CUR_THREAD_HANDLE)) && now > wanted) {
+      ++g.again;
+      Set(wanted);
+    }
   }
   if (cap != 60) {
     Forget();

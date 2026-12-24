@@ -706,6 +706,15 @@ in both halves. Default 0 in the code; the toml of run 55 turns it on (out/t/wc1
 - **Counts in the log:** "[hot] audio native ...: N calls, M left to the generated code", at 4,096 calls and each doubling, with the
   compressor's reasons. Read this first after any new native.
 - **Priority always on** (out/t/wc14_prueba56.toml, wc14_frame_priority_ab_s = 0). A guess for the compressor: 9 -> 3 points of a core.
+- **Read again before the build (the user's request).** The block's channels, not only read but counted: the clear's loop ran 44,976,240
+  times of 128 bytes = 5,622,030 channels, the number the followers listened to, and never from an unaligned start; the call's
+  channels and the block's come from the same byte of the same object (+46). So the native's conditions hold for the calls counted.
+- **Found then:** with ab_s = 0 the priority was set once, and lost for good had the game set its own (each turn of run 55 raised it
+  again): looked at every frame now, with a count in the log. The measured priorities and cores, and the XMA decoder on core 3, were
+  only in the SD card's toml: built in now (app/wc14_switch_defaults.toml). out/t/after56.sh checks the NRO after the build.
+- **12:33:36 to 12:34:36 of run 55:** the game asked for 30 itself (presentation interval 2), the load of a match; the frame thread
+  was at 0x3B in its three windows without a wait: the turn without the priority, which does not change at a 30 cap. With the priority
+  at a 30 cap (12:27:52 to 12:28:32, a lighter load) the 99th percentile was 37 to 46 ms, here 57 to 61. Likely, not proved.
 
 ## The black stands: the crowd is a resolve the CPU reads
 
