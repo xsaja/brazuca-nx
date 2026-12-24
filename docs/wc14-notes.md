@@ -725,13 +725,13 @@ First half of a match, no crash. The user: slow motion at times; 13 captures at 
 - **The frame thread kept its priority** (raised again 0 times). 540 s at the 60 cap: 59.9 fps, p95 23.0, p99 27.5 ms, 0.17 % over 33 ms; 0.44 silent gaps
   every 10 s, 12 blocks missing, all in the first two minutes. The match captures show 59.9-60.1 fps: what is slow is not the picture.
 
-**The match has 30 steps a second and loses 20-25 % of them.**
+**The match has 30 steps a second and loses 20 % of them or more.**
 - The game's own settings (product.ini in datax.big): `AI_RUN_AT_30HZ = 1`. The input thread asks for a step every 33.3 ms, Main XThread makes
   it (sub_8236F1C0 -> sub_8236E880: 2/60 s more at game + 3440), the frame thread draws 60 images between the snapshots. A step still at work when
   the next is asked for makes that one be dropped (queue sub_8292E9B8, room for 1): the match goes slower, the picture does not.
 - **Full speed, measured on the PC** (first disc's build, the game's memory read from outside, halves of 6 minutes, the default): 30.07 steps and 7.5 s of the
   scoreboard's clock a second.
-- **The console, by the captures' clocks:** 4.8 to 6.0 s a second, 5.7 in the mean without the cutscenes: 64 to 80 %, 76 % in the mean (if its halves are
+- **The console, by the captures' clocks:** 5.7 to 6.0 s a second in the stretches over 30 s without cutscenes: 76 to 80 % (if its halves are
   of 6 minutes too).
 - **The console, by its log, whatever the half's length:** at most 24.4 steps a second from 14:34:51 to 14:41:07 (the 200 Hz limiter's "came in late":
   9,169 in 376 s, a step's turn of the main loop is always late): 81 % at most.
