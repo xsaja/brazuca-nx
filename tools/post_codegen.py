@@ -605,6 +605,8 @@ def main():
     # wc14-nx (2026-12-23): the motion curves' Newton iteration (always 20 rounds) ends when its result repeats, bit for bit the
     # same (tools/newton_exit.py; the hottest loop of the match). On the final text of the function and of its copies.
     run(tool('newton_exit.py'), '--gen', gen)
+    # wc14-nx (2026-12-23): the calls of the repeated-work census (tools/repeat_census.py), last: no line and no branch added.
+    run(tool('repeat_census.py'), '--gen', gen)
     config = open(os.path.join(APP, 'renut_config.toml'), encoding='utf-8').read()
     extras = [name for key, name in (('non_volatile_as_local', 'non-volatile locals'), ('non_argument_as_local', 'non-argument locals'),
                                      ('fp_mode_lookahead', 'fp mode lookahead'), ('div_inline', 'CPU rounds 1-3'))

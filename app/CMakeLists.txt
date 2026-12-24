@@ -595,6 +595,8 @@ set(RENUT_SOURCES
     # profile (docs/katamari-notes.md, "Hot functions"): src/cpu/hot/localized.txt and hand.txt.
     src/cpu/banjo_hot_guest.cpp
     ${BANJO_HOT_SHARD_FILES}  # BANJO_HOT_SHARD_COUNT, above
+    # wc14-nx (2026-12-23): the repeated-work census of the hot functions (wc14_repeat_census, off).
+    src/cpu/wc14_repeat.cpp
     src/profiler/banjo_pc_profiler.cpp
     # PNG captures of the presented game image (nfsmw_captura_cada_s), from nfsmw-nx: for testing.
     src/native/nfsmw_nativo_captura.cpp
