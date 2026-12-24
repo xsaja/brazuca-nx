@@ -17,6 +17,7 @@
 
 #include "profiler/profiler.h"
 #include "renut_engine/display_sync.h"
+#include "wc14_wake_boost.h"
 
 // N&B's XAudio natives (its reverb and sample-rate converter at N&B's addresses).
 REXCVAR_DEFINE_BOOL(banjo_native_reverb, false, "Katamari/Not built", "N&B's native XAudio reverb (not in this port)")
@@ -288,15 +289,31 @@ void renutFrameLimit() {
   clock::time_point now = wait_start;
   const auto frame = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / fps));
   constexpr auto kTail = std::chrono::microseconds(400);
+  // wc14-nx (2026-12-24, console run 53): the wait at a raised priority, to wake on time with the cores full
+  // (wc14_wake_boost.cpp). A yield then gives the core to nobody below it, so the last stretch is short.
+  static uint64_t waits = 0, late_waits = 0, late_ns = 0, late_worst_ns = 0;  // the game thread's own
   const auto wait_until = [&](clock::time_point target) {
+    now = clock::now();
+    if (now >= target)
+      return;
+    const int own_priority = Wc14WakeBoostBegin();
+    const clock::duration tail = own_priority >= 0 ? clock::duration(std::chrono::microseconds(100)) : clock::duration(kTail);
     for (;;) {
+      if (target - now > tail)
+        std::this_thread::sleep_for(target - now - tail);
+      else
+        std::this_thread::yield();
       now = clock::now();
       if (now >= target)
         break;
-      if (target - now > kTail)
-        std::this_thread::sleep_for(target - now - kTail);
-      else
-        std::this_thread::yield();
+    }
+    Wc14WakeBoostEnd(own_priority);
+    const uint64_t late = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - target).count());
+    ++waits;
+    if (late > 2'000'000) {
+      ++late_waits;
+      late_ns += late;
+      late_worst_ns = std::max(late_worst_ns, late);
     }
   };
   // wc14-nx (2026-12-17): frame_cap_catch_up. 'due' is this frame's time on the schedule (the previous one's plus a frame).
@@ -310,6 +327,11 @@ void renutFrameLimit() {
     if (++frames % 600 == 0)
       REXLOG_INFO("[renut] frame_cap_catch_up {}: {} frames released at once to catch up so far", catch_up,
                   g_frame_cap_caught_up.load(std::memory_order_relaxed));
+    if (frames % 600 == 0) {
+      REXLOG_INFO("[wc14] limiter waits of the last 600 frames: {}, {} woke over 2 ms late ({:.1f} ms in all, the worst "
+                  "{:.1f} ms)", waits, late_waits, late_ns * 1e-6, late_worst_ns * 1e-6);
+      waits = late_waits = late_ns = late_worst_ns = 0;
+    }
     if (now_ns >= due) {
       if (now_ns - due > uint64_t(catch_up) * frame_ns)
         due = now_ns;  // too far behind: the schedule starts again from the present

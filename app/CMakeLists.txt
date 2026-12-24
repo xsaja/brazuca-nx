@@ -597,6 +597,8 @@ set(RENUT_SOURCES
     ${BANJO_HOT_SHARD_FILES}  # BANJO_HOT_SHARD_COUNT, above
     # wc14-nx (2026-12-23): the repeated-work census of the hot functions (wc14_repeat_census, off).
     src/cpu/wc14_repeat.cpp
+    # wc14-nx (2026-12-24): the game thread wakes on time from its waits (wc14_wake_priority).
+    src/wc14_wake_boost.cpp
     src/profiler/banjo_pc_profiler.cpp
     # PNG captures of the presented game image (nfsmw_captura_cada_s), from nfsmw-nx: for testing.
     src/native/nfsmw_nativo_captura.cpp

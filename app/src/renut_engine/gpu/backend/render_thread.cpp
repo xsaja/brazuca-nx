@@ -153,7 +153,7 @@ namespace renut::gpu {
 void SettleExportsForFence();  // port 170: render/draw.cpp (banjo_fence_waits_exports)
 }
 
-namespace renut::gpu::render_thread {
+namespace renut::gpu::render_thread {  extern "C" int Wc14WakeBoostBegin(); extern "C" void Wc14WakeBoostEnd(int own);  // wc14-nx: wc14_wake_boost.cpp
 
 namespace {
 
@@ -2266,14 +2266,14 @@ uint64_t QueueFrame(std::function<void()> work) {
   const auto waiting = std::chrono::steady_clock::now();
   std::unique_lock lock(g_mutex);
   WakeForWaitLocked();  // banjo-nx (from sa2-nx) (banjo_renut_wake_batch)
-  ++g_done_waiters;  // banjo-nx (from sa2-nx) (banjo_renut_done_notify_waiters)
+  ++g_done_waiters; const int own_priority = Wc14WakeBoostBegin();  // banjo-nx (from sa2-nx) (banjo_renut_done_notify_waiters)
   g_done_cv.wait(lock, [] {
     static const uint64_t ahead = std::min<uint64_t>(uint64_t(REXCVAR_GET(rr6_frames_ahead)), kMaxFramesAhead);  // rr6-nx
     return !g_running || g_stopping || g_frames_queued - g_frames_done <= ahead;
   });
   --g_done_waiters;
   const uint64_t done = g_frames_done;
-  lock.unlock();
+  lock.unlock(); Wc14WakeBoostEnd(own_priority);  // wc14-nx (wc14_wake_boost.cpp)
   const auto waited = std::chrono::steady_clock::now() - waiting;
   frame_stats::OnGameThreadWait(std::chrono::duration<double, std::milli>(waited).count(), 1);  // blur-nx: #37
   // banjo-nx (2026-10-19, banjo_late_input): this frame's slack (the game thread only: one Swap at a time).
