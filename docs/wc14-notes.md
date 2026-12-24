@@ -603,6 +603,16 @@ a new profile. wc14.toml: the TU1 addresses, GPU and thread profiles on as in pr
 - Looked at and left: sub_8240E788 (RefPack of the replay, level 9: a shorter search changes its output), sub_8392CDF8 (the audio
   filters, each sample depends on the last), sub_825AFB18 (atan2, already in vectors).
 
+### The repeated-work census (2026-12-23, for console run 53)
+
+`wc14_repeat_census` (off; on in run 53's toml) counts how often 45 hot functions of the match are called again with the input
+they had moments before: work the port could keep. Of every 16384 calls a thread makes to one, 512 are looked at: a hash of the
+argument registers and of the memory it reads through them, in a set of that window. A `[repeat]` report every 20 s in the log.
+- `tools/repeat_sites.py` chooses what is hashed (a straight pass over the guest code: an estimate; pointers behind pointers are
+  not followed, so a high share is a hint to check, not a proof). Copies inlined into other copies are not counted.
+- `tools/repeat_census.py` puts the calls in the generated code. The callee is declared pure: with an ordinary call GCC adds an edge
+  for a call that may not return, and the functions lose their PGO profile (checked both ways with sub_82D33FA0).
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
