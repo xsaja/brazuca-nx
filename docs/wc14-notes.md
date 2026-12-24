@@ -696,6 +696,17 @@ in both halves. Default 0 in the code; the toml of run 55 turns it on (out/t/wc1
   of declined calls in the log of every native.
 - Not explained: 12:33:36-12:34:36, cap at 30 with p99 57-61 ms.
 
+### For run 56 (2026-12-24, written, not built)
+
+- **The compressor's side input.** r6 -> +0 a mode, +16 a block, +20 its channels, +21 "held". The followers read the block (1024 bytes
+  a channel) inside its critical section, which then is zeroed; the gain goes to the mixer's channels as before. Counted again with the
+  original header in place: 972,497 of 1,035,022 calls have it, mode never 0 (that ramp is declined), always linked; the 62,525 without
+  it have one channel. The test makes 94 % of its calls so, and compares the lock's calls and what the block held at each: 0
+  different; six planted mistakes, six found.
+- **Counts in the log:** "[hot] audio native ...: N calls, M left to the generated code", at 4,096 calls and each doubling, with the
+  compressor's reasons. Read this first after any new native.
+- **Priority always on** (out/t/wc14_prueba56.toml, wc14_frame_priority_ab_s = 0). A guess for the compressor: 9 -> 3 points of a core.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

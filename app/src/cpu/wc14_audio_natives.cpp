@@ -21,6 +21,27 @@ namespace wc14::audio {
 extern uint8_t g_on[3];
 bool Read(uint32_t which);
 
+struct TallyOf {  // as in the header
+  uint32_t calls, declined, why[8];
+};
+extern TallyOf g_tally[5];
+void ReportTally(uint32_t which);
+TallyOf g_tally[5] = {};
+
+// At 4096 calls and at each doubling: a native that declines most of its calls shows in the first minute.
+void ReportTally(uint32_t which) {
+  static constexpr const char* kNames[5] = {"compressor (8392CDF8)", "filter 1 (83912230)", "filter 2 (83925248)",
+                                            "one channel's filter (8390B710)", "interpolation (8390C190)"};
+  const TallyOf t = g_tally[which];
+  if (which)
+    REXLOG_INFO("[hot] audio native {}: {} calls, {} left to the generated code ({:.1f} %)", kNames[which], t.calls, t.declined,
+                100.0 * t.declined / t.calls);
+  else
+    REXLOG_INFO("[hot] audio native {}: {} calls, {} left to the generated code ({:.1f} %): off {}, state {}, not linked {}, channels {}, "
+                "overlap {}, side input {}, side overlap {}", kNames[which], t.calls, t.declined, 100.0 * t.declined / t.calls, t.why[0],
+                t.why[1], t.why[2], t.why[3], t.why[4], t.why[5], t.why[6]);
+}
+
 uint8_t g_on[3] = {};  // cpu/hot/wc14_audio_natives.h: kComp, kBiquad, kInterp
 
 // Several threads may come here at the first call: each stores the same value.

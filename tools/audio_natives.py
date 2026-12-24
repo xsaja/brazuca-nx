@@ -16,7 +16,8 @@ import sys
 
 NS = '::wc14::audio::'
 ROOTS = {
-    '8392CDF8': NS + 'Compressor(ctx, base, [&] { f_sub_82434C08(ctx, base, s); })',
+    '8392CDF8': NS + 'Compressor(ctx, base, [&] { f_sub_82434C08(ctx, base, s); }, [&](bool on) { on ? '
+                '__imp__RtlEnterCriticalSection(ctx, base) : __imp__RtlLeaveCriticalSection(ctx, base); })',
     '83912230': NS + 'Filter1(ctx, base)',
     '83925248': NS + 'Filter2(ctx, base)',
     '8390B710': NS + 'Filter(ctx, base)',
@@ -56,6 +57,7 @@ def main():
                 body = m[0]
                 if done in body:
                     continue
+                body = re.sub(r'  if \(!%s\w+\(.*\)\) \[\[unlikely\]\] f_sub_' % NS, '  f_sub_', body)  # an older form of the call
                 if body.count(call_line) != 1:
                     sys.exit('audio_natives: %s: %d calls in %s' % (name, body.count(call_line), head))
                 t = t[:m.start()] + body.replace(call_line, done) + t[m.end():]

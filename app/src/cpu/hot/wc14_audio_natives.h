@@ -3,7 +3,8 @@
 // state they keep (tools/tests/audio_natives_test.py). What the console's profile counted (runs 50 and 50b) chose their forms:
 //
 //   sub_8392CDF8  the compressor, 9 points of a core. One million calls: always the linked mode (one gain for every channel),
-//                 5.5 channels, a side input in 6 %; only 6.5 % of the samples are over the threshold, and under it the
+//                 5.5 channels, 94 % of them listening to a side input instead of the channels they change (run 55 declined
+//                 those: the count had been read backwards); only 6.5 % of the samples are over the threshold, and under it the
 //                 exponent is 0, so the gain is pow(x, 0) = 1 whatever x is. The original does the log and the exp for all of
 //                 them, sample by sample through the stack. Here the followers of up to 8 channels run side by side and the
 //                 power is taken only for the vectors with a sample over the threshold.
@@ -23,6 +24,30 @@
 namespace wc14::audio {
 
 enum : uint32_t { kComp = 0, kBiquad = 1, kInterp = 2, kCount = 3 };
+
+// How many calls each native did and how many it left to the generated code, and why, in the log now and then: run 55's
+// compressor declined nearly every call and only the profile showed it. Racing threads may lose a count, no more.
+enum : uint32_t { kTComp = 0, kTFilter1, kTFilter2, kTFilter, kTInterp, kTallies };
+constexpr uint32_t kReasons = 8;
+struct TallyOf {
+  uint32_t calls, declined, why[kReasons];
+};
+extern TallyOf g_tally[kTallies];
+void ReportTally(uint32_t which);
+[[gnu::always_inline]] inline void Bump(uint32_t& n) { __atomic_store_n(&n, __atomic_load_n(&n, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED); }
+[[gnu::always_inline]] inline bool Tally(uint32_t which, bool done) {
+  TallyOf& t = g_tally[which];
+  const uint32_t n = __atomic_load_n(&t.calls, __ATOMIC_RELAXED) + 1;
+  __atomic_store_n(&t.calls, n, __ATOMIC_RELAXED);
+  if (!done) [[unlikely]] Bump(t.declined);
+  if (n >= 4096u && (n & (n - 1u)) == 0) [[unlikely]] ReportTally(which);
+  return done;
+}
+// The compressor's declines, each with its reason.
+[[gnu::always_inline]] inline bool No(uint32_t reason) {
+  Bump(g_tally[kTComp].why[reason]);
+  return false;
+}
 extern uint8_t g_on[kCount];  // 0 not read yet, 1 off, 2 on
 bool Read(uint32_t which);
 [[gnu::always_inline]] inline bool On(uint32_t which) {
@@ -240,24 +265,70 @@ template <uint32_t G>
   return -c;
 }
 
+// The side input: what the followers listen to instead of the channels, a sum other voices add up in a block of its own.
+// r6 -> +0 a mode (0: a ramp first when a flag says so; never in the profile, declined), +16 the block, +20 its channels,
+// +21 "held". The block: 1024 bytes a channel, at the end of them a word (bit 31 kept) and a value a channel, then its lock.
+// Held while it is read, zeroed after.
+struct Side {
+  uint32_t head, data, lock, bytes;
+};
+[[gnu::always_inline]] inline bool FindSide(uint8_t* base, uint32_t side, uint32_t count, Side& d) {
+  if (!Good(side, 24)) return false;
+  const uint8_t* const p = ::banjo::hot::Raw(base, side);
+  const uint32_t n = p[20];
+  d = {side + 16, U32(p + 16), 0, n * kBytes};
+  if (U32(p) == 0 || n < count || n > 16u || (d.data & 3u)) return false;
+  d.lock = d.data + ((n * 1028u + 19u) & ~15u);
+  return Good(d.data, n * 1028u + 64u) && !Meet(side, 24, d.data, n * 1028u + 64u);
+}
+
 // r3 = the compressor, r4 = the mixer, r5 = channels, r6 = a side input, r8 = the largest gain. pow(): the game's own pow
-// (sub_82434C08), f1 and f2 in ctx, its result in ctx.f1.
-template <class P>
-[[gnu::always_inline]] inline bool Compressor(PPCContext& __restrict ctx, uint8_t* base, P&& pow) {
-  if (!On(kComp)) [[unlikely]] return false;
-  const uint32_t self = ctx.r3.u32, mixer = ctx.r4.u32, count = ctx.r5.u32, sp = ctx.r1.u32;
+// (sub_82434C08), f1 and f2 in ctx, its result in ctx.f1. hold(true / false): the critical section at ctx.r3, in and out.
+template <class P, class H>
+[[gnu::always_inline]] inline bool CompressorRun(PPCContext& __restrict ctx, uint8_t* base, P&& pow, H&& hold) {
+  if (!On(kComp)) [[unlikely]] return No(0);
+  const uint32_t self = ctx.r3.u32, mixer = ctx.r4.u32, count = ctx.r5.u32, side = ctx.r6.u32, sp = ctx.r1.u32;
   Channels c;
-  if (ctx.r6.u32 != 0 || !Good(self, 96) || sp < 0x10000u || (sp & 15u)) [[unlikely]] return false;
+  if (!Good(self, 96) || sp < 0x10000u || (sp & 15u)) [[unlikely]] return No(1);
   uint8_t* const st = ::banjo::hot::Raw(base, self);
-  if (st[92] == 0 || !Find(base, mixer, count, c) || Meet(self, 96, c.out, c.out_step * (count - 1) + kBytes)) [[unlikely]]
-    return false;
+  if (st[92] == 0) [[unlikely]] return No(2);
+  if (!Find(base, mixer, count, c)) [[unlikely]] return No(3);
+  const uint32_t out_bytes = c.out_step * (count - 1) + kBytes;
+  if (Meet(self, 96, c.out, out_bytes)) [[unlikely]] return No(4);
+  Side d{};
+  Channels heard = c;
+  if (side) {
+    if (!FindSide(base, side, count, d)) [[unlikely]] return No(5);
+    const uint32_t all = d.bytes / 256u * 257u + 64u;
+    if (Meet(d.data, all, c.out, out_bytes) || Meet(d.data, all, c.in, c.in_step * (count - 1) + kBytes) || Meet(d.data, all, self, 96) ||
+        Meet(d.data, all, mixer + kIn, 8) || Meet(side, 24, c.out, out_bytes) || Meet(side, 24, self, 96)) [[unlikely]]
+      return No(6);
+    heard.in = d.data, heard.in_step = kBytes;
+  }
   const CompState k{F32(st), F32(st + 68), F32(st + 72), ctx.r8.s32 != 0};
   const uint8_t* const in = ::banjo::hot::Raw(base, c.in);
   uint8_t* const out = ::banjo::hot::Raw(base, c.out);
   ::banjo::hot::Card(base, self, 96);
   alignas(16) float gain[kBlock];
-  if (count <= 4) Gains<1>(ctx, in, c, st + 4, k, gain);
-  else Gains<2>(ctx, in, c, st + 4, k, gain);
+  const auto holding = [&](bool on) {
+    ctx.r1.u64 = sp - 1568u;
+    ctx.r3.u64 = d.lock;
+    hold(on);
+    ctx.r1.u64 = sp;
+    ::banjo::hot::Card(base, d.head + 5, 1);
+    ::banjo::hot::Raw(base, d.head + 5)[0] = on;
+  };
+  if (side) holding(true);
+  const uint8_t* const from = ::banjo::hot::Raw(base, heard.in);
+  if (count <= 4) Gains<1>(ctx, from, heard, st + 4, k, gain);
+  else Gains<2>(ctx, from, heard, st + 4, k, gain);
+  if (side) {
+    uint8_t* const block = ::banjo::hot::Raw(base, d.data);
+    ::banjo::hot::Card(base, d.data, d.bytes + 4);
+    std::memset(block, 0, d.bytes);
+    PutU32(block + d.bytes, U32(block + d.bytes) & 0x80000000u);
+    holding(false);
+  }
   // The two time constants, once (the original takes both powers for every channel and uses the last ones).
   const auto decay = [&](uint32_t at) {
     ctx.fpscr.disableFlushMode();
@@ -286,6 +357,10 @@ template <class P>
   }
   Swap(base, mixer);
   return true;
+}
+template <class P, class H>
+[[gnu::always_inline]] inline bool Compressor(PPCContext& __restrict ctx, uint8_t* base, P&& pow, H&& hold) {
+  return Tally(kTComp, CompressorRun(ctx, base, pow, hold));
 }
 
 // ---- the biquads ---------------------------------------------------------------------------------------------------------------
@@ -384,7 +459,7 @@ constexpr float kPerRate = 0x1.921fb60000000p+2f;             // 82 01 D9 B4
 constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  // 82 1E BB 88, 82 1E BB AC
 
 // sub_83912230 (r3 = the filter, r4 = the mixer): only with the cutoff in range and the same as at the last call.
-[[gnu::always_inline]] inline bool Filter1(PPCContext& __restrict ctx, uint8_t* base) {
+[[gnu::always_inline]] inline bool Filter1Run(PPCContext& __restrict ctx, uint8_t* base) {
   if (!On(kBiquad)) [[unlikely]] return false;
   const uint32_t self = ctx.r3.u32;
   if (!Good(self, 212)) [[unlikely]] return false;
@@ -396,8 +471,11 @@ constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  //
   if (!(f == F32(st + 204))) return false;
   return BiquadAll(ctx, base, self, 212, 56, 184);
 }
+[[gnu::always_inline]] inline bool Filter1(PPCContext& __restrict ctx, uint8_t* base) {
+  return Tally(kTFilter1, Filter1Run(ctx, base));
+}
 // sub_83925248: only when it filters (its depth is not 1), did at the last call, and nothing of its settings changed.
-[[gnu::always_inline]] inline bool Filter2(PPCContext& __restrict ctx, uint8_t* base) {
+[[gnu::always_inline]] inline bool Filter2Run(PPCContext& __restrict ctx, uint8_t* base) {
   if (!On(kBiquad)) [[unlikely]] return false;
   const uint32_t self = ctx.r3.u32;
   if (!Good(self, 240)) [[unlikely]] return false;
@@ -412,9 +490,12 @@ constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  //
     return false;
   return BiquadAll(ctx, base, self, 240, 72, 204);
 }
+[[gnu::always_inline]] inline bool Filter2(PPCContext& __restrict ctx, uint8_t* base) {
+  return Tally(kTFilter2, Filter2Run(ctx, base));
+}
 
 // sub_8390B710 (r3 = state, r4 = out, r5 = in, r6 = coefficients, r7 = samples): one channel.
-[[gnu::always_inline]] inline bool Filter(PPCContext& __restrict ctx, uint8_t* base) {
+[[gnu::always_inline]] inline bool FilterRun(PPCContext& __restrict ctx, uint8_t* base) {
   if (!On(kBiquad)) [[unlikely]] return false;
   const uint32_t state = ctx.r3.u32, out = ctx.r4.u32, in = ctx.r5.u32, coef = ctx.r6.u32, count = ctx.r7.u32, bytes = count * 4;
   if (count == 0 || (count & 7u) || count > 4096u || !Good(state, 16) || !Good(coef, 20) || !Good(in, bytes) || !Good(out, bytes) ||
@@ -454,10 +535,13 @@ constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  //
   PutF32(st, x1), PutF32(st + 4, x2), PutF32(st + 8, -w1), PutF32(st + 12, -w2);
   return true;
 }
+[[gnu::always_inline]] inline bool Filter(PPCContext& __restrict ctx, uint8_t* base) {
+  return Tally(kTFilter, FilterRun(ctx, base));
+}
 
 // ---- the resampler's interpolation ---------------------------------------------------------------------------------------------
 // sub_8390C190: count samples from `in` at the position [at] + [frac] / 65536 (frac: the high half of its word), step / 65536 apart.
-[[gnu::always_inline]] inline bool Interpolate(PPCContext& __restrict ctx, uint8_t* base, uint32_t count, uint32_t in, uint32_t out,
+[[gnu::always_inline]] inline bool InterpolateRun(PPCContext& __restrict ctx, uint8_t* base, uint32_t count, uint32_t in, uint32_t out,
                                                uint32_t at, uint32_t frac, uint32_t step) {
   if (!On(kInterp)) [[unlikely]] return false;
   if (count == 0 || (count & 3u) || count > 2048u || step > 0x80000u || !Good(at, 4) || !Good(frac, 4)) [[unlikely]] return false;
@@ -496,6 +580,10 @@ constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  //
   PutU32(pf, acc << 16);
   PutU32(pa, index + (acc >> 16));
   return true;
+}
+[[gnu::always_inline]] inline bool Interpolate(PPCContext& __restrict ctx, uint8_t* base, uint32_t count, uint32_t in, uint32_t out,
+                                               uint32_t at, uint32_t frac, uint32_t step) {
+  return Tally(kTInterp, InterpolateRun(ctx, base, count, in, out, at, frac, step));
 }
 
 }  // namespace wc14::audio

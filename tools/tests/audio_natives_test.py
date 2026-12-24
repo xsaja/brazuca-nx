@@ -38,6 +38,8 @@ def originals():
     return have, lost
 
 
+LOCKS = {'RtlEnterCriticalSection', 'RtlLeaveCriticalSection'}  # written in MAIN
+
 MAIN = r'''
 #include "renut_pch.h"
 #include <cstdio>
@@ -54,7 +56,7 @@ MAIN = r'''
 #include "cpu/hot/banjo_hand_natives.h"
 #include "cpu/hot/wc14_audio_natives.h"
 namespace banjo::hand { uint8_t g_state[kNatives]; uint8_t Init(uint32_t which) { return g_state[which] = 2; } }
-namespace wc14::audio { uint8_t g_on[kCount] = {2, 2, 2}; bool Read(uint32_t) { return true; } }
+namespace wc14::audio { uint8_t g_on[kCount] = {2, 2, 2}; bool Read(uint32_t) { return true; } TallyOf g_tally[kTallies]; void ReportTally(uint32_t) {} }
 namespace rex::syscount { void CensusSite(unsigned) {} void Census(unsigned, unsigned long long) {} }
 extern "C" { volatile unsigned long long g_rex_flush_flow_checked, g_rex_ro_checked; }
 #undef REX_INL
@@ -86,7 +88,7 @@ static float G(uint32_t a) { uint32_t u; std::memcpy(&u, M(a), 4); u = __builtin
 static std::vector<uint8_t> before(kSize), want(kSize);
 static const char* kName[5] = {"compressor", "filter 1", "filter 2", "one channel", "interpolation"};
 // the mixer's two channel sets
-constexpr uint32_t kSelf = kAt + 0x1000, kMixer = kAt + 0x2000, kSetA = kMixer + 0x7A00, kSetB = kSetA + 32, kBufA = kAt + 0x10000, kBufB = kAt + 0x20000;
+constexpr uint32_t kSelf = kAt + 0x1000, kMixer = kAt + 0x2000, kSetA = kMixer + 0x7A00, kSetB = kSetA + 32, kBufA = kAt + 0x10000, kBufB = kAt + 0x20000, kSide = kAt + 0x1800, kBlockAt = kAt + 0x30000;
 static void Fill(uint32_t a, uint32_t n) { for (uint32_t i = 0; i < n; ++i) F(a + 4 * i, Sample()); }
 static void Loudness() {
   const uint32_t k = R(10);
@@ -99,6 +101,15 @@ static LONG WINAPI Fault(EXCEPTION_POINTERS* e) {
   std::printf("%s (%s): bad access at guest %llX\n", kName[g_which], g_native ? "native" : "original", (unsigned long long)(e->ExceptionRecord->ExceptionInformation[1] - (uint64_t)g_base));
   std::fflush(stdout); std::_Exit(4);
 }
+// The lock's calls: which, where, and what the side input held at that moment (its held byte, its first word, the word at its end).
+static std::vector<uint32_t> g_locks;
+static void Lock(uint32_t kind, uint32_t at) {
+  const auto w = [](uint32_t a) { uint32_t u; std::memcpy(&u, M(a), 4); return __builtin_bswap32(u); };
+  const uint32_t block = w(kSide + 16), n = M(kSide + 20)[0];
+  for (uint32_t v : {kind, at, uint32_t(M(kSide + 21)[0]), w(block), w(block + n * 1024)}) g_locks.push_back(v);
+}
+extern "C" REX_FUNC(__imp__RtlEnterCriticalSection) { Lock(1, ctx.r3.u32); }
+extern "C" REX_FUNC(__imp__RtlLeaveCriticalSection) { Lock(2, ctx.r3.u32); }
 int main() {
   AddVectoredExceptionHandler(1, Fault);
   g_base = (uint8_t*)VirtualAlloc(nullptr, 1ull << 32, MEM_RESERVE, PAGE_READWRITE);
@@ -107,7 +118,7 @@ int main() {
   if (FILE* f = std::fopen("@IMAGE@", "rb")) { std::fread(g_base + 0x82000000u, 1, 0x4000000, f); std::fclose(f); } else { std::printf("no image\n"); return 2; }
   for (auto& b : ::banjo::hand::g_state) b = 2;
   uint8_t* const m = M(kAt);
-  uint64_t ran[5] = {}, declined[5] = {}, bad[5] = {}, cards = 0, nans = 0;
+  uint64_t ran[5] = {}, declined[5] = {}, bad[5] = {}, cards = 0, nans = 0, sides = 0, side_ran = 0, bad_locks = 0;
   static PPCContext c0, c1;
   const DWORD t0 = GetTickCount(); uint64_t tick[5][2] = {}, q0, q1;
   for (uint32_t it = 0; GetTickCount() - t0 < @MS@; ++it) {
@@ -123,7 +134,7 @@ int main() {
     if (which == 0) {
       F(kSelf, R(8) == 0 ? Un() : 0.9f + 0.0999f * Un());
       for (uint32_t c = 0; c < 9; ++c) { F(kSelf + 4 + 4 * c, Un() * g_level); F(kSelf + 36 + 4 * c, R(5) ? Un() : 1.0f); }
-      F(kSelf + 68, R(9) == 0 ? Un() * 1e-3f : 0.02f + Un()); F(kSelf + 72, R(9) == 0 ? float(int(R(5)) - 2) : R(9) == 0 ? Un() * 2 : -Un());
+      F(kSelf + 68, R(9) == 0 ? Un() * 1e-3f : R(2) ? g_level * (0.4f + 0.3f * Un()) + 1e-9f : 0.02f + Un()); F(kSelf + 72, R(9) == 0 ? float(int(R(5)) - 2) : R(9) == 0 ? Un() * 2 : -Un());
       W(kSelf + 76, 1 + R(R(2) ? 500 : 60000)); W(kSelf + 80, 1 + R(60000)); M(kSelf + 92)[0] = R(60) != 0;
     } else if (which == 1) {
       M(kSelf + 46)[0] = uint8_t(n); F(kSelf + 208, 48000.0f);
@@ -141,7 +152,16 @@ int main() {
       c0.fpscr.InitHost();
       c0.r1.u64 = kSp; c0.r3.u64 = kSelf; c0.r4.u64 = kMixer;
       if (which < 3) Fill(in, 256 + step * (n - 1));
-      if (which == 0) { c0.r5.u64 = n; c0.r8.u64 = R(8) == 0; }
+      if (which == 0) {
+        c0.r5.u64 = n; c0.r8.u64 = R(8) == 0;
+        if (R(100) < 94) {  // the side input, as the game has it
+          const uint32_t sn = R(8) ? n : n + R(3), odd = R(6) == 0 ? 4 * R(4) : 0;
+          std::memset(M(kBlockAt), 0, 0x4000);
+          c0.r6.u64 = kSide; W(kSide, R(50) != 0); W(kSide + 16, R(50) ? kBlockAt + odd : R(2) ? 0 : kBlockAt); M(kSide + 20)[0] = uint8_t(sn); M(kSide + 21)[0] = uint8_t(R(4) == 0);
+          Fill(kBlockAt + odd, 256 * sn); W(kBlockAt + odd + 1024 * sn, uint32_t(rng())); Fill(kBlockAt + odd + 1024 * sn + 4, sn);
+          ++sides;
+        }
+      }
       if (which == 3) {
         const uint32_t cnt = R(5) ? 256 : 8 * (1 + R(60)); const float w = 0.01f + 3 * Un(), q = 0.5f + Un(), a = std::sin(w) / (2 * q);
         const uint32_t dst = R(4) == 0 ? kBufA : kBufB;
@@ -154,22 +174,24 @@ int main() {
         c0.r3.u64 = cnt; c0.r4.u64 = kBufA + 4 * R(8); c0.r5.u64 = kBufB + 4 * R(8); c0.r6.u64 = kSelf; c0.r7.u64 = kSelf + 4; c0.r8.u64 = R(4) ? R(0x20000) : R(3) ? 0x10000 : R(0x60000);
         W(kSelf, R(20)); W(kSelf + 4, uint32_t(rng())); Fill(kBufA, 2100);
       }
+      const bool had_side = which == 0 && c0.r6.u32 != 0;
       c1 = c0; g_which = which; g_native = 0;
       std::memcpy(before.data(), m, kSize);
       std::memset(g_base, 1, 0x100000);
-      q0 = __rdtsc();
+      g_locks.clear(); q0 = __rdtsc();
       switch (which) { case 0: __imp__sub_8392CDF8(c0, g_base); break; case 1: __imp__sub_83912230(c0, g_base); break; case 2: __imp__sub_83925248(c0, g_base); break;
                        case 3: __imp__sub_8390B710(c0, g_base); break; default: __imp__sub_8390C190(c0, g_base); }
       q1 = __rdtsc() - q0;
       c0.fpscr.disableFlushModeUnconditional();
       std::memcpy(want.data(), m, kSize);
+      const std::vector<uint32_t> locks = g_locks; g_locks.clear();
       uint8_t marked[0x3C];
       std::memcpy(marked, g_base + (kAt >> 12), 0x3C);
       std::memcpy(m, before.data(), kSize);
       std::memset(g_base, 1, 0x100000);
       bool ok = false; g_native = 1; q0 = __rdtsc();
       switch (which) {
-        case 0: ok = wc14::audio::Compressor(c1, g_base, [&] { __imp__sub_82434C08(c1, g_base); }); break;
+        case 0: ok = wc14::audio::Compressor(c1, g_base, [&] { __imp__sub_82434C08(c1, g_base); }, [&](bool on) { on ? __imp__RtlEnterCriticalSection(c1, g_base) : __imp__RtlLeaveCriticalSection(c1, g_base); }); break;
         case 1: ok = wc14::audio::Filter1(c1, g_base); break;
         case 2: ok = wc14::audio::Filter2(c1, g_base); break;
         case 3: ok = wc14::audio::Filter(c1, g_base); break;
@@ -185,6 +207,8 @@ int main() {
         continue;
       }
       ++ran[which];
+      if (had_side) ++side_ran;
+      if (locks != g_locks && bad_locks++ < 4) std::printf("%s: the lock's calls differ (%zu, %zu words)\n", kName[which], locks.size(), g_locks.size());
       bool diff = c1.r1.u64 != kSp || ((which == 1 || which == 2) && c1.r3.u32 != c0.r3.u32);
       for (uint32_t i = 0; i < kDead - kAt; i += 4) {
         uint32_t a, b2; std::memcpy(&a, want.data() + i, 4); std::memcpy(&b2, m + i, 4);
@@ -199,7 +223,8 @@ int main() {
       std::memcpy(m, want.data(), kSize);
     }
   }
-  bool fail = cards != 0;
+  bool fail = cards != 0 || bad_locks != 0 || side_ran < 2000;
+  std::printf("compressor calls with a side input: %llu made, %llu done by the native; lock calls different: %llu\n", sides, side_ran, bad_locks);
   for (uint32_t w = 0; w < 5; ++w) { std::printf("%-14s %8llu compared, %7llu declined, %llu different, on this PC %.2f times as fast\n", kName[w], ran[w], declined[w], bad[w], double(tick[w][0]) / double(tick[w][1] | 1)); fail |= bad[w] || ran[w] < 2000; }
   std::printf("pages the original marks and the native does not: %llu; NaNs with other payload bits: %llu; flush modes proved wrongly: %llu\n", cards, nans, g_flow_wrong);
   std::puts(fail ? "FAILED" : "OK");
@@ -212,7 +237,7 @@ def run(extra):
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, 't.cpp')
         text = MAIN.replace('@DECLS@', ''.join('REX_EXTERN(__imp__%s);\nREX_EXTERN(%s);\n' % (n, n) for n in [*HAVE, *LOST]))
-        text = text.replace('@LOST@', ''.join('extern "C" REX_FUNC(__imp__%s) { std::printf("called %s\\n"); std::exit(3); }\n' % (n, n) for n in LOST))
+        text = text.replace('@LOST@', ''.join('extern "C" REX_FUNC(__imp__%s) { std::printf("called %s\\n"); std::exit(3); }\n' % (n, n) for n in LOST - LOCKS))
         text = text.replace('@FUNCS@', '\n'.join(HAVE.values())).replace('@SEED@', str(SEED)).replace('@MS@', os.environ.get('TEST_MS', '40000')).replace('@IMAGE@', ROOT + '/out/tu1_analysis/tu1_image.bin')
         open(src, 'w', encoding='utf-8').write(text)
         inc = [*([os.environ['TEST_INC']] if 'TEST_INC' in os.environ else []), 'app', 'app/src', 'app/generated', 'sdk/include', 'app/out/pc/rexglue-sdk/include', 'sdk/thirdparty/simde', 'sdk/thirdparty/simde/simde',
