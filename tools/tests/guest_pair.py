@@ -110,7 +110,7 @@ static struct SayRounds { ~SayRounds() { std::printf("last rounds of 1 / x: %llu
 #endif
 #include "cpu/hot/banjo_hand_natives.h"
 namespace banjo::hand { uint8_t g_state[kNatives]; uint8_t Init(uint32_t which) { return g_state[which] = 2; } }
-namespace wc14::match { uint8_t g_on[kCount] = {2, 2, 2, 2, 2}; bool Read(uint32_t) { return true; } TallyOf g_tally[kCount][kSlots]; void ReportTally(uint32_t, uint32_t) {} }
+namespace wc14::match { uint8_t g_on[kCount] = {2, 2, 2, 2, 2, 2}; bool Read(uint32_t) { return true; } TallyOf g_tally[kCount][kSlots]; void ReportTally(uint32_t, uint32_t) {} }
 namespace rex::syscount { void CensusSite(unsigned) {} void Census(unsigned, unsigned long long) {} }
 extern "C" { volatile unsigned long long g_rex_flush_flow_checked, g_rex_ro_checked; }
 #undef REX_INL

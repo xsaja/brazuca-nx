@@ -3,7 +3,7 @@
 wc14_step_natives.h) into the machine copies that run (app/generated/hot): each function asks its native first and runs as generated when it declines.
 
   sub_82955020 SpeedPlan, sub_825A5448 SkeletonPose, sub_825AFB18 Heading, sub_8240E788 Squeeze, sub_825A0CE0 Changes,
-  sub_83808690 Fades: in the header's Native and Entry.
+  sub_83808690 Fades, sub_8355EDF0 Way: in the header's Native and Entry.
 The guard's logged and counted forms stay the generated code. No line is added: the PGO profile of everything else stays valid.
 After tools/audio_natives.py in tools/post_codegen.py, on the final text. A second run changes nothing.
 
@@ -21,6 +21,7 @@ ROOTS = {
     '8240E788': '::wc14::match::Squeeze(ctx, base)',
     '825A0CE0': '::wc14::match::Changes(ctx, base)',
     '83808690': '::wc14::match::Fades(ctx, base)',
+    '8355EDF0': '::wc14::match::Way(ctx, base)',
 }
 HEADS = (r'BANJO_HOT_NATIVE_SPEC inline void Native\(', r'\[\[gnu::always_inline\]\] inline void Entry\(')
 

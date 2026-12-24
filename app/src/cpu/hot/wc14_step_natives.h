@@ -1,7 +1,8 @@
-// wc14-nx (2026-12-24; console run 57, docs/wc14-notes.md): four more calculations of the match's workers, by hand.
+// wc14-nx (2026-12-24; console run 57, docs/wc14-notes.md): five more calculations of the match's workers, by hand.
 //
 //   sub_825AFB18  Heading   the angle of a direction on the pitch (atan2 with its own ideas of zero and of pi). Everybody asks for it:
 //                 1133 places, 2 points of a core in the workers and 1 in the main thread.
+//   sub_8355EDF0  Way       how free the way from one place to another is of a list of players: 2.2 points.
 //   sub_8240E788  Squeeze   the replay's compressor (RefPack), 94 KB at a time: 3.2 points.
 //   sub_825A0CE0  Changes   what comes before it: which of 64,000 bytes are others than last time, and those bytes: 1 point.
 //   sub_83808690  Fades     811 numbers through a curve of 21 points: 1.7 points.
@@ -10,7 +11,8 @@
 // is not of the usual shape is left to the generated code before anything is written. Not reproduced: the volatile registers (nobody
 // reads them: out/t/volat.py looked behind every call), the dead stack below the caller's frame, and what the compressor leaves in
 // its work memory, which it clears itself before each use.
-// tools/match_natives.py puts the calls in place. Keys: wc14_hand_heading, wc14_hand_replay, wc14_hand_fades (wc14_match_natives.cpp).
+// tools/match_natives.py puts the calls in place. Keys: wc14_hand_heading, wc14_hand_lanes, wc14_hand_replay,
+// wc14_hand_fades (wc14_match_natives.cpp).
 #pragma once
 #include <cstdint>
 #include <cstring>
@@ -66,14 +68,12 @@ constexpr float kP0 = -0x1.b60a66p+3f, kP1 = -0x1.4817fcp+4f, kP2 = -0x1.0fd3f6p
   return 0.0f > y ? -r : r;
 }
 
-[[gnu::always_inline]] inline bool Find(PPCContext& ctx) {
-  const double in1 = ctx.f1.f64, in2 = ctx.f2.f64;
-  const float x = float(in1), z = -float(in2);
+// The angle of (x, z), or false: for the generated code. The flush mode is on.
+[[gnu::always_inline]] inline bool Angle(float x, float z, float& angle) {
+  z = -z;
   const uint32_t ux = BitsOf(x) & 0x7FFFFFFFu, uz = BitsOf(z) & 0x7FFFFFFFu;
-  if (double(x) != in1 || double(-z) != in2) [[unlikely]] return false;  // not a float, or a NaN
   if (ux - 0x00800000u >= 0x7E000000u && ux != 0) [[unlikely]] return false;
   if (uz - 0x00800000u >= 0x7E000000u && uz != 0) [[unlikely]] return false;
-  ctx.fpscr.enableFlushMode();
   const uint32_t sign = BitsOf(z) & 0x80000000u;
   bool odd = false;
   float r;
@@ -86,7 +86,17 @@ constexpr float kP0 = -0x1.b60a66p+3f, kP1 = -0x1.4817fcp+4f, kP2 = -0x1.0fd3f6p
     if (odd) [[unlikely]] return false;
     if (0.0f > x) r = FloatOf(BitsOf(kPi) | sign) + r;
   }
-  ctx.f1.f64 = double(r - kPi >= 0.0f ? -kPi : r);
+  angle = r - kPi >= 0.0f ? -kPi : r;
+  return true;
+}
+[[gnu::always_inline]] inline bool Find(PPCContext& ctx) {
+  const double in1 = ctx.f1.f64, in2 = ctx.f2.f64;
+  const float x = float(in1), z = float(in2);
+  if (double(x) != in1 || double(z) != in2) [[unlikely]] return false;  // not a float, or a NaN
+  ctx.fpscr.enableFlushMode();
+  float angle;
+  if (!Angle(x, z, angle)) [[unlikely]] return false;
+  ctx.f1.f64 = double(angle);
   return true;
 }
 
@@ -99,6 +109,93 @@ constexpr float kP0 = -0x1.b60a66p+3f, kP1 = -0x1.4817fcp+4f, kP2 = -0x1.0fd3f6p
   if (g_on[kHeading] == 2) Tally(ctx, kHeading, 1);
 #endif
   return false;
+}
+
+// ---- how free a way is ----------------------------------------------------------------------------------------------------------
+
+namespace lanes {
+
+enum : uint32_t { kOk = 0, kOff, kAddress, kInputs, kAngle };
+
+[[gnu::always_inline]] inline float Pick(float a, float b, float c) { return a >= 0.0f ? b : c; }  // fsel
+[[gnu::always_inline]] inline float Lane0(V v) { return simde_mm_cvtss_f32(v); }
+[[gnu::always_inline]] inline float Lane2(V v) { return simde_mm_cvtss_f32(simde_mm_movehl_ps(v, v)); }
+// The length of v on the ground (its x and z), as the original: the root's estimate and two rounds of Newton.
+[[gnu::always_inline]] inline float Length(V v) {
+  v = simde_mm_blend_ps(v, simde_mm_setzero_ps(), 2);
+  const V d = simde_mm_dp_ps(v, v, 0x7F), one = Splat(1.0f), half = Splat(0.5f);
+  V r = REX_VRSQRTEFP(d);
+  r = REX_VMADDFP(simde_mm_mul_ps(r, half), REX_VNMSUBFP(d, simde_mm_mul_ps(r, r), one), r);
+  r = REX_VMADDFP(simde_mm_mul_ps(r, half), REX_VNMSUBFP(d, simde_mm_mul_ps(r, r), one), r);
+  return Lane0(simde_mm_andnot_ps(simde_mm_cmpeq_ps(d, simde_mm_setzero_ps()), simde_mm_mul_ps(d, r)));
+}
+
+// sub_8355EDF0(from, to, time, latest, -, players, count, near): over the players, the least of how free the way from `from` to `to`
+// is, by their places `time` ahead. The original measures each one's distance before it asks for the angle, which leaves out most.
+[[gnu::always_inline]] inline uint32_t Way(PPCContext& ctx, uint8_t* base) {
+  if (!On(kLanes)) return kOff;
+  using ::banjo::hot::Raw;
+  const uint32_t from = ctx.r3.u32 & ~15u, to = ctx.r4.u32 & ~15u, list = ctx.r6.u32;
+  const int32_t count = ctx.r7.s32;
+  if (!Good(from, 16) || !Good(to, 16) || count > 64 || (count > 0 && !Good(list, 4 * uint32_t(count)))) return kAddress;
+  const float in1 = float(ctx.f1.f64), in2 = float(ctx.f2.f64);
+  if (double(in1) != ctx.f1.f64 || double(in2) != ctx.f2.f64) return kInputs;
+  ctx.fpscr.enableFlushMode();
+  const float zero = F32(Raw(base, 0x82006D54u)), one = F32(Raw(base, 0x82006D58u));
+  const float shut = F32(Raw(base, 0x83C452E0u)), open = F32(Raw(base, 0x83C452E4u)), best = F32(Raw(base, 0x83C452E8u));
+  const float early = F32(Raw(base, 0x8201DA0Cu)), wide = F32(Raw(base, 0x82199738u)), turn = F32(Raw(base, 0x82199734u));
+  const float half = F32(Raw(base, 0x82199730u)), most = F32(Raw(base, 0x82199764u));
+  const bool close = ctx.r8.u8 != 0;
+  const float low = close ? zero : F32(Raw(base, 0x8205C638u)), high = F32(Raw(base, close ? 0x8201D998u : 0x821732A8u));
+  const V a = LoadR(Raw(base, from)), way = simde_mm_sub_ps(LoadR(Raw(base, to)), a);
+  float ahead;
+  if (!heading::Angle(Lane0(way), Lane2(way), ahead)) return kAngle;
+  const float length = Length(way);
+  const float later = Pick(in1 - early, in1, early), time = Pick(in2 - later, later, in2);
+  const V when = Splat(time);
+  // The difference of two angles, turned and cut as the original does.
+  const auto off = [&](float angle) {
+    const float d = FloatOf(BitsOf(angle - ahead) & 0x7FFFFFFFu), m = -(d - turn);
+    const float n = Pick(d - half, m, d);
+    return Pick(-n, zero, n);
+  };
+  const auto cut = [&](float d) { return Pick(most - d, d, most); };
+  float free = best;
+  for (int32_t i = 0; i < count; ++i) {
+    const uint32_t who = U32(Raw(base, list + 4 * uint32_t(i))) & ~15u;
+    if (!Good(who, 368)) return kAddress;
+    const uint8_t* const p = Raw(base, who);
+    const V speed = LoadR(p + 352), there = simde_mm_sub_ps(REX_VMADDFP(speed, when, LoadR(p + 16)), a);
+    float angle;
+    if (!heading::Angle(Lane0(there), Lane2(there), angle)) return kAngle;
+    const float middle = cut(off(angle));
+    if (middle > wide) continue;
+    const float far_off = Length(there), beyond = far_off - length;
+    if (beyond > open) continue;
+    const V left = simde_mm_sub_ps(REX_VMADDFP(speed, when, LoadR(p + 32)), a);
+    const V right = simde_mm_sub_ps(REX_VMADDFP(speed, when, LoadR(p + 48)), a);
+    float one_side, other_side;
+    if (!heading::Angle(Lane0(left), Lane2(left), one_side) || !heading::Angle(Lane0(right), Lane2(right), other_side)) return kAngle;
+    const float side = cut(off(one_side)), last = cut(off(other_side));
+    const float nearest = Pick(middle - side, side, middle), least = Pick(last - nearest, nearest, last);
+    const float x = (beyond - shut) / (open - shut), y = (far_off - low) / (high - low);
+    const float x0 = Pick(-x, zero, x), y0 = Pick(-y, zero, y);
+    const float x1 = Pick(one - x0, x0, one), y1 = Pick(one - y0, y0, one);
+    const float so = curves::Fmadds(y1, zero, one) * curves::Fmadds(best - least, x1, least);
+    free = Pick(so - free, free, so);
+  }
+  ctx.f1.f64 = double(free);
+  return kOk;
+}
+
+}  // namespace lanes
+
+[[gnu::always_inline]] inline bool Way(PPCContext& ctx, uint8_t* base) {
+#if defined(WC14_SWITCH_FLOATS)
+  return Tally(ctx, kLanes, lanes::Way(ctx, base));
+#else
+  return false;
+#endif
 }
 
 // ---- the replay's compressor -----------------------------------------------------------------------------------------------------

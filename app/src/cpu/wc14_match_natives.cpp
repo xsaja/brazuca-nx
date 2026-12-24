@@ -17,6 +17,10 @@ REXCVAR_DEFINE_BOOL(wc14_hand_heading, true, "Katamari/Enhancements",
                     "Hand-written native of the angle of a direction (sub_825AFB18, 3 % of a core in the match): divisions instead of four "
                     "estimates refined in a row; the same number")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(wc14_hand_lanes, true, "Katamari/Enhancements",
+                    "Hand-written native of how free a way between two places is of players (sub_8355EDF0, 2 % of a core in the match): the "
+                    "angle first, the distance only of those it leaves; the same number")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(wc14_hand_replay, true, "Katamari/Enhancements",
                     "Hand-written natives of the replay's recording (sub_8240E788, its compressor, and sub_825A0CE0, what changed since the "
                     "last picture; 4 % of a core in the match): eight bytes at a time; the same bytes")
@@ -28,7 +32,7 @@ REXCVAR_DEFINE_BOOL(wc14_hand_fades, true, "Katamari/Enhancements",
 namespace wc14::match {
 
 // As in cpu/hot/wc14_curve_natives.h.
-enum : uint32_t { kCurves = 0, kPose, kHeading, kReplay, kFades, kCount };
+enum : uint32_t { kCurves = 0, kPose, kHeading, kReplay, kFades, kLanes, kCount };
 constexpr uint32_t kReasons = 8, kSlots = 8;
 struct alignas(64) TallyOf {
   uint32_t calls, declined, why[kReasons];
@@ -43,12 +47,14 @@ TallyOf g_tally[kCount][kSlots] = {};
 
 // Several threads may come here at the first call: each stores the same value.
 bool Read(uint32_t which) {
-  static constexpr const char* kKey[kCount] = {"wc14_hand_curves", "wc14_hand_pose", "wc14_hand_heading", "wc14_hand_replay", "wc14_hand_fades"};
+  static constexpr const char* kKey[kCount] = {"wc14_hand_curves", "wc14_hand_pose", "wc14_hand_heading", "wc14_hand_replay", "wc14_hand_fades",
+                                                 "wc14_hand_lanes"};
   const bool on = which == kCurves    ? bool(REXCVAR_GET(wc14_hand_curves))
                   : which == kPose    ? bool(REXCVAR_GET(wc14_hand_pose))
                   : which == kHeading ? bool(REXCVAR_GET(wc14_hand_heading))
                   : which == kReplay  ? bool(REXCVAR_GET(wc14_hand_replay))
-                                      : bool(REXCVAR_GET(wc14_hand_fades));
+                  : which == kFades   ? bool(REXCVAR_GET(wc14_hand_fades))
+                                      : bool(REXCVAR_GET(wc14_hand_lanes));
   if (g_on[which] == 0) REXLOG_INFO("[hot] match native {}: {}", kKey[which], on ? "ON" : "off");
   g_on[which] = on ? 2 : 1;
   return on;
@@ -71,6 +77,9 @@ void ReportTally(uint32_t which, uint32_t slot) {
   else if (which == kReplay)
     REXLOG_INFO("[hot] match native replay (8240E788, 825A0CE0), thread {}: {} calls, {} left to the generated code ({:.2f} %): off {}, "
                 "address {}, level {}, length {}, overlap {}", slot, t.calls, t.declined, part, t.why[0], t.why[1], t.why[2], t.why[3], t.why[4]);
+  else if (which == kLanes)
+    REXLOG_INFO("[hot] match native lanes (8355EDF0), thread {}: {} calls, {} left to the generated code ({:.2f} %): off {}, address {}, "
+                "inputs {}, angle {}", slot, t.calls, t.declined, part, t.why[0], t.why[1], t.why[2], t.why[3]);
   else
     REXLOG_INFO("[hot] match native fades (83808690), thread {}: {} calls, {} left to the generated code ({:.2f} %): off {}, address {}, "
                 "not ready {}, kind {}, overlap {}", slot, t.calls, t.declined, part, t.why[0], t.why[1], t.why[2], t.why[3], t.why[4]);
