@@ -2416,3 +2416,6 @@ unsigned int RexSwitchPauseOtherThreads(void) {
 }
 
 }  // extern "C"
+
+// wc14-nx (2026-12-24): a counter's total since the start (wc14_frame_priority.cpp). At the end: no line above moves.
+extern "C" uint64_t RexSwitchPerfRead(unsigned id) { return id < kCounterCount ? CounterRead(id) : 0; }

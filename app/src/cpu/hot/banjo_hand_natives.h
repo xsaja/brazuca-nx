@@ -3480,3 +3480,5 @@ template <class S>
 // ported by tools/port_natives.py (cpu/hot/sdk/katamari_sdk_natives.h; their lines are the end of hand.txt). Kill switch:
 // CMake RENUT_KATAMARI_SDK_NATIVES (ON); OFF leaves declining wrappers, so the recompiled originals run.
 #include "cpu/hot/sdk/katamari_sdk_natives.h"
+// wc14-nx (2026-12-24): the audio thread's; at the end, so no line of this file moves (the PGO profile goes by line).
+#include "cpu/hot/wc14_audio_natives.h"

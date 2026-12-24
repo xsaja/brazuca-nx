@@ -17,7 +17,7 @@
 
 #include "profiler/profiler.h"
 #include "renut_engine/display_sync.h"
-#include "wc14_wake_boost.h"
+#include "wc14_wake_boost.h"  // and wc14_frame_priority.h
 
 // N&B's XAudio natives (its reverb and sample-rate converter at N&B's addresses).
 REXCVAR_DEFINE_BOOL(banjo_native_reverb, false, "Katamari/Not built", "N&B's native XAudio reverb (not in this port)")
@@ -263,7 +263,7 @@ void renutFrameLimit() {
     fps = AutoCapDecide(own_ms, uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                              own_end.time_since_epoch()).count()));
   }
-  struct OwnStartAtExit {  // every return below: the next frame's own time starts here
+  Wc14FramePriorityTick(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(own_end.time_since_epoch()).count()), own_start == clock::time_point{} ? 0 : uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(own_end - own_start).count()), fps); struct OwnStartAtExit {  // every return below: the next frame's own time starts here
     clock::time_point &at;
     ~OwnStartAtExit() { at = clock::now(); }
   } own_start_at_exit{own_start};
@@ -307,9 +307,9 @@ void renutFrameLimit() {
       if (now >= target)
         break;
     }
-    Wc14WakeBoostEnd(own_priority);
+    const int64_t woke = std::chrono::duration_cast<std::chrono::nanoseconds>(now - target).count(); Wc14WakeBoostEnd(own_priority);
     const uint64_t late = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - target).count());
-    ++waits;
+    ++waits, Wc14FramePriorityWake(woke, int64_t(late));
     if (late > 2'000'000) {
       ++late_waits;
       late_ns += late;

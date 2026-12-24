@@ -3,3 +3,5 @@
 
 extern "C" int Wc14WakeBoostBegin();
 extern "C" void Wc14WakeBoostEnd(int own);
+
+#include "wc14_frame_priority.h"  // the same callers; here, so no line of theirs moves

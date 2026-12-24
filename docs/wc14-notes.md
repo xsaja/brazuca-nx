@@ -659,6 +659,30 @@ Points of a core (each with what the compiler inlined into it); the list is flat
 - A guess: 10-12 points of the 47, 3-4 % of all the CPU, on cores 0-2. The way: hand natives as wc14_hand_audio_fir, checked bit
   for bit on the PC (tools/tests/audio_mix_native_test.py), each with its key.
 
+### For run 55: the sound thread's natives and the frame thread's priority (2026-12-24, written, not built)
+
+**What the PGO profile counted** (gcov on the hot copies' shards with the console's .gcda of runs 50 and 50b, its stamp made that
+of the new .gcno): the compressor 1.04 million calls, always the linked mode, 5.5 channels, a side input in 6 %, **6.5 % of
+the samples over the threshold**; under it the exponent is 0 and the gain pow(x, 0) = 1, so the log and the exp of the others were
+for nothing. sub_83912230 77 % and sub_83925248 62 % of their calls filter, with 5.8 and 3.8 channels, settings changed in under 2 %.
+
+**The natives** (cpu/hot/wc14_audio_natives.h; keys wc14_hand_audio_comp, _biquad, _interp, on; tools/audio_natives.py puts the
+calls, last step of post_codegen.py, no line added): the followers of up to 8 channels in lanes and the power only for vectors
+over the threshold; pow() of the time constants once, not once a channel; the biquads by channel in lanes; the single biquad
+(sub_8390B710) and the interpolation (sub_8390C190) in fours. Anything out of those shapes is declined before a write.
+- tools/tests/audio_natives_test.py, against the generated functions: no different byte in ~440,000 calls a run (three
+  seeds, vmaddfp fused and not), dead stack left out, NaN payloads equal. Five of six planted mistakes found; the sixth (a tie in the
+  smoothing) gives the same number either way almost always.
+- On the PC 4.1-4.5 times as fast (compressor), 3.2 (filters by channel), 1.3 (one channel), 3.7 (interpolation). The Switch: not measured.
+  A guess: 47 -> 33-36 % of a core.
+- Left as they are: the gains (sub_83927698: its time is in the mix that is by hand already), sub_83928410, sub_83930310.
+
+**The frame thread** (wc14_frame_priority.cpp; the thread that calls the limiter and Swap, not "Main XThread"): priority
+wc14_frame_priority (58 = 0x3A), alternating with its own every wc14_frame_priority_ab_s seconds of play at 60; after each pair the log has
+"[wc14] frame thread priority RAISED: ..." and "... as before: ...": fps, percentiles, share over 20 / 33 / 50 ms, late wakes split
+in woke late / lost the core after, silent gaps. The audio thread goes to 0x39 to stay ahead of it and the wait's boost to 0x38 (56),
+in both halves. Default 0 in the code; the toml of run 55 turns it on (out/t/wc14_prueba55.toml).
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
