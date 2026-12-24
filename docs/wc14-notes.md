@@ -647,6 +647,18 @@ argument registers and of the memory it reads through them, in a set of that win
 - Proposed for run 55: the frame thread at 0x3A, switched on and off every 20-30 s in the match with the frames and the audio counted
   apart for each half, so one session compares both.
 
+### The game's sound thread, 47 % of a core (2026-12-24, runs 52-54; read, nothing written)
+
+The engine mixes blocks of 256 samples: sub_83930310 goes through the voices and calls each one's chain of effects through pointers.
+Points of a core (each with what the compiler inlined into it); the list is flat, ~40 of the 47 in 22 functions:
+- **sub_8392CDF8, 9.7:** by its code a dynamics processor (compressor or limiter), not a filter bank as said above: |x| against
+  the running peak with a branch a sample (64 fcmpu / ble), then a vector log2 and power. Branches to max / select, by hand.
+- **Biquads, ~6.6** (sub_8390B710 2.4; sub_83912230 2.9 and sub_83925248 1.4, which run it once a channel): serial in time, but
+  the channels are independent: four channels in four lanes, each lane in the original's order.
+- **Gains, copies, resampling, ~10** (sub_83927698 4.1, sub_83925800 3.2, sub_83928410 2.6): scalar loops over channels.
+- A guess: 10-12 points of the 47, 3-4 % of all the CPU, on cores 0-2. The way: hand natives as wc14_hand_audio_fir, checked bit
+  for bit on the PC (tools/tests/audio_mix_native_test.py), each with its key.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
