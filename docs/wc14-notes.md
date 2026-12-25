@@ -846,9 +846,12 @@ players; the close-ups of the stands drop a lot. 25 captures.
   new call is one more way out, and DrawStateLockedInner and FastDrawLocked lost their profile for it (2,062 arcs for 2,061) until ShadowGatherBit was declared pure. The build
   hides it (`-Wno-coverage-mismatch`); out/t/syn3.py (renderer files) and out/t/prof58.py (the 12 hot shards) compile with the warning on and the profile where GCC looks for it.
   Now: none in the renderer, and in the shards only the functions that begin with a native of ours.
-- **The console's shader cache:** the 30 shaders' variants have new texts, so the console would compile them while playing (and draw with the generic ones until then). With
-  the console's `pipeline_list.bin` and `deko3d_shaders.bin`: tools/deko3d_variant_cache.py --list ... --merge ... --generic --wc14-gather makes them on the PC, to go up with
-  the build.
+- **The console's shader cache:** the 30 shaders' variants have new texts, so the console would compile them while playing (and draw with the generic ones until then). Of its
+  1,006 variants 105 are of 23 of those shaders: made on the PC with the constant off and on (210) and appended to its deko3d_shaders.bin (5.3 -> 8.5 MB), no old record moved, so
+  its index holds (out/t/gather58.py). The tool's own way (--list, --merge, --wc14-gather) would add 3,800 that the console never asked for.
+- **The PC's uam goes by the source:** out/deko3d_tools/uam-build was of December 13, before two syncs that changed app/thirdparty/uam, and gave none of the console's variants
+  byte for byte (same keys, same tag). Built again (uam-build58): 95 of 105 the same; the other ten, large generic ones, are most likely the console's one-pass compile for a
+  draw that waits (fastFirstCompile). Before making a cache, compare some variants with the console's own.
 - **Looked at for the stands and left:** the copies (3.7 screens a frame, 4.7 ms, and 2 ms of depth: a resolve of 1280x720 out of a 1280x736 target is copied, not handed
   over; the renderer would have to take a part of a target), and the full-screen draw that puts colour and depth back (PS 48D519BB..., 8 instructions once specialised: cheap).
   The PC's profile by shader (out/t/pcgpu.py, gpusplit.py, gpusum.py) leaves the fetch constants generic, so its order of costs is not the console's.
