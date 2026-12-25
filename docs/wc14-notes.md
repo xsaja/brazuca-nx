@@ -929,6 +929,20 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **Cheap points not taken:** the panels, open the whole match (4.5 to 4.9 points measured in 56 and 57); core 3 idles 16.2 % (9 at the worst) and the FE thread (8.5) might go there under
   the decoder's priority, if nobody waits for it (not checked).
 
+### For run 60 (written 2026-12-25, not built)
+
+- **The front end's thread on core 3 during the match** (`wc14_front_end_core3`, src/wc14_match_speed.cpp): sub_8235E180, a loop on its own clock (sub_8235A278 -> KeDelayExecutionThread:
+  85 % of run 57's stacks); no other thread was seen waiting for it. 8.5 points, 10.6 at most in the match; core 3 idles 16.2 there (9 at the worst). Every second of play (a step over 17 ms on
+  a core; cutscenes and menus are under 15) the match thread moves it there with all four cores in its mask, so an idle core can take it back; else its mask is 0x7 again.
+  Its priority stays 0x3B, under the decoder and the stage. `wc14_front_end_core3_ab_s`: turns, measured, as run 57's. The turns' log lines are now "[wc14] <what>: ...".
+- **The models' matrices** (`wc14_hand_bones`, cpu/hot/wc14_bone_natives.h): sub_82FF6B78 (1.2 points in run 57) and sub_82FF6CA0 (2.3), the frame thread. In the second one some 55 % of the samples
+  stand at loads: the game's dcbt is 128 bytes ahead, half a bone's work. Now 640. tools/tests/bone_natives_test.py: 0 different in three flavours. A guess: 3.5 -> 1.5 to 2.
+- **Looked at and left:** RexSiteFind (2.1 points, 71 % at one load) waits for the game's own vtable reads; sub_835B4960 and its family (8.5) are flat, no loop, no hot place;
+  sub_836174E0 (1.7) follows pointers; the guest's memcpy (2.1).
+- **Another PGO session:** only the functions with natives have lost their profile (the shards' own warnings), and those are straight vector code. A guess: a point at most, for an instrumented build,
+  a slow session and a second build. Better once, last, when no native is to come; and with a second half and the minigames in it.
+- **The sum:** ~23 points too many in run 59; panels closed 4.5 to 4.9, front end 8.5, bones 1.5 to 2: 27 to 28 steps a second. The rest would be the stereo mix (8 to 15, a rough guess; the sound no longer bit for bit).
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

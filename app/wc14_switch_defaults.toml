@@ -243,3 +243,6 @@ wc14_frame_priority = 58
 # wc14-nx (2026-12-24, console run 57): the thread that works out the match, level with the frame thread and ahead of the workers.
 # In ten second turns within one session it did 25.5 steps a second against 23.7, at no cost in frames or sound.
 wc14_match_priority = 58
+# wc14-nx (2026-12-25, console run 59): the front end's thread (the score, the messages; 8.5 points of a core) on core 3 while the match
+# is played: the other three are full, and core 3 has 16 points idle.
+wc14_front_end_core3 = true

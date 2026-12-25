@@ -38,13 +38,29 @@ REXCVAR_DEFINE_INT32(wc14_match_priority_ab_s, 0, "wc14-nx/Pacing",
     .range(0, 600)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// wc14-nx (2026-12-25, run 59): the front end's thread (sub_8235E180: a loop on its own clock, which nobody waits for in run 57's
+// stacks) takes 8.5 points of the three cores the match fills, and core 3 has 16 idle.
+REXCVAR_DEFINE_BOOL(wc14_front_end_core3, false, "wc14-nx/Pacing",
+                    "Switch: while the match is calculated the front end's thread (the score, the messages) runs on core 3, after the "
+                    "sound decoder and the renderer's stage; it may leave it for another core that has nothing to do")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(wc14_front_end_core3_ab_s, 0, "wc14-nx/Pacing",
+                     "wc14_front_end_core3 on and off in turns of this many seconds of play, each half measured (a test; "
+                     "wc14_match_priority stays on). 0: always on")
+    .range(0, 600)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 #if defined(__SWITCH__)
 #include <switch.h>
 
 extern "C" uint64_t RexSwitchPerfRead(unsigned id);  // sdk switch_perf.cpp: a counter's total since the start
+extern "C" unsigned RexSwitchSystemCoreThread(void);
+extern "C" void RexSwitchNoteSystemCoreThread(unsigned handle);
+extern "C" bool RexSwitchShareSystemCoreOf(unsigned handle, unsigned mask);  // sdk threading_switch.cpp
 #endif
 
 REX_EXTERN(__imp__sub_8236F1C0);
+REX_EXTERN(__imp__sub_8235E180);
 
 namespace {
 constexpr uint64_t kSecond = 1'000'000'000ull;
@@ -156,11 +172,40 @@ void Raise([[maybe_unused]] bool on) {
 #endif
 }
 
+// ---- the front end's thread
+
+std::atomic<uint32_t> g_front_end{0};  // its handle; 0: not started
+
+bool FrontEndTurns() { return REXCVAR_GET(wc14_front_end_core3) && REXCVAR_GET(wc14_front_end_core3_ab_s) > 0; }
+
+// Every second of the match, from its thread. heavy: the match is being played (a step of a cutscene or a menu is under 15 ms on a
+// core, one of play over 20) and the cores are full. Asked again each time, as the kernel takes the thread to any core that is idle.
+void FrontEnd([[maybe_unused]] bool heavy) {
+#if defined(__SWITCH__)
+  static uint32_t moved = 0;  // the thread that has core 3 in its mask
+  static const bool wanted = REXCVAR_GET(wc14_front_end_core3);
+  const uint32_t thread = g_front_end.load(std::memory_order_acquire);
+  if (!wanted || !thread) return;
+  if (heavy) {
+    const unsigned noted = RexSwitchSystemCoreThread();  // the one that leaves core 3 to an overlay stays the one it was
+    const bool ok = RexSwitchShareSystemCoreOf(thread, 0xF);
+    if (ok) RexSwitchNoteSystemCoreThread(noted);
+    static bool told = false;
+    if (!told) REXLOG_INFO("[wc14] the front end's thread to core 3 during the match: {}", ok ? "done" : "REFUSED");
+    told = true;
+    if (ok) moved = thread;
+  } else if (moved == thread) {
+    (void)svcSetThreadCoreMask(thread, -1, 0x7);
+    moved = 0;
+  }
+#endif
+}
+
 void Line(const char* what, const Half& h) {
   const Window& p = h.play;
   if (!p.steps) return;
   const double frames = double(std::max<uint64_t>(h.frames, 1)), s = double(p.ns) * 1e-9;
-  REXLOG_INFO("[wc14] match thread priority, {}: {:.0f} s of play, {:.2f} steps a second of 30 ({:.1f} %); a step {:.1f} ms, {:.1f} of them on a "
+  REXLOG_INFO("[wc14] {}: {:.0f} s of play, {:.2f} steps a second of 30 ({:.1f} %); a step {:.1f} ms, {:.1f} of them on a "
               "core, longest {:.0f}, {:.0f} % over 33 ms; {:.1f} fps, {:.2f} / {:.2f} % of the frames over 20 / 33 ms; audio: {:.2f} gaps every "
               "10 s, {} blocks missing",
               what, s, p.Rate(), p.Rate() * 100.0 / 30.0, p.StepMs(), p.CoreMs(), double(p.longest) * 1e-6, 100.0 * p.over / p.steps,
@@ -171,7 +216,8 @@ void Line(const char* what, const Half& h) {
 // At a step's start. counted: from the previous one's start, if the match was being played in it; else 0.
 void Priority(uint64_t now, uint64_t counted) {
   if (!Wanted()) return;
-  static const uint64_t turn = uint64_t(REXCVAR_GET(wc14_match_priority_ab_s)) * kSecond;
+  static const bool front_end = FrontEndTurns();
+  static const uint64_t turn = uint64_t(front_end ? REXCVAR_GET(wc14_front_end_core3_ab_s) : REXCVAR_GET(wc14_match_priority_ab_s)) * kSecond;
   Counters c;
   c.frames = Wc14FramesSoFar();
 #if defined(__SWITCH__)
@@ -193,7 +239,11 @@ void Priority(uint64_t now, uint64_t counted) {
     g.on = true;
     g.settle = now + kSecond;
   } else if (g.now.play.ns >= (turn ? turn : 60 * kSecond)) {
-    Line(g.on ? "this turn RAISED" : "this turn as before", g.now);
+    if (front_end) {
+      Line(g.on ? "front end on CORE 3, this turn" : "front end as before, this turn", g.now);
+    } else {
+      Line(g.on ? "match thread priority, this turn RAISED" : "match thread priority, this turn as before", g.now);
+    }
     g.half[g.on].Add(g.now);
     g.now = {};
     if (turn) {
@@ -201,11 +251,11 @@ void Priority(uint64_t now, uint64_t counted) {
       g.settle = now + kSecond;
     }
     if (++g.turns % 2 || !turn) {
-      Line("all RAISED", g.half[1]);
-      Line("all as before", g.half[0]);
+      Line(front_end ? "front end on CORE 3, all" : "match thread priority, all RAISED", g.half[1]);
+      Line(front_end ? "front end as before, all" : "match thread priority, all as before", g.half[0]);
     }
   }
-  Raise(g.on);
+  Raise(g.on || front_end);
 }
 
 // ---- the speed
@@ -228,6 +278,7 @@ void Count(uint64_t now, uint32_t clock) {
     g_step_ms.store(float(g.second.StepMs()), std::memory_order_relaxed);
     g_core_ms.store(float(g.second.CoreMs()), std::memory_order_relaxed);
     g_at.store(now, std::memory_order_relaxed);
+    FrontEnd(g.second_played && g.second.CoreMs() > 17.0 && (g.on || !FrontEndTurns()));
     if (g.second_played) g.slowest = g.slowest > 0.0 ? std::min(g.slowest, g.second.Rate()) : g.second.Rate();
     g.second = {};
     g.second_played = true;
@@ -260,6 +311,14 @@ REX_HOOK_RAW(sub_8236F1C0) {
   g.wall = NowNs() - now;
   g.start = now;
   g.played = LoadU64(base, game + 3448) != played;
+}
+
+REX_HOOK_RAW(sub_8235E180) {
+#if defined(__SWITCH__)
+  g_front_end.store(threadGetCurHandle(), std::memory_order_release);
+#endif
+  __imp__sub_8235E180(ctx, base);  // the thread's life
+  g_front_end.store(0, std::memory_order_release);
 }
 
 bool Wc14MatchSpeed(Wc14MatchSpeedNow& out) {
