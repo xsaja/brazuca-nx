@@ -613,6 +613,9 @@ def main():
     run(tool('match_natives.py'), '--gen', gen)
     # wc14-nx (2026-12-24): the second round of Newton of 1 / x left out where the Switch's estimate makes it change nothing.
     run(tool('newton_once.py'), '--gen', gen)
+    # wc14-nx (2026-12-24): the compare-and-swaps and exchanges with the order the 360's cores gave them (console run 58 stopped with
+    # jobs waited for that no list held). After list_pop.py and interlocked.py, whose forms it knows; no line added (tools/guest_order.py).
+    run(tool('guest_order.py'), '--gen', gen)
     config = open(os.path.join(APP, 'renut_config.toml'), encoding='utf-8').read()
     extras = [name for key, name in (('non_volatile_as_local', 'non-volatile locals'), ('non_argument_as_local', 'non-argument locals'),
                                      ('fp_mode_lookahead', 'fp mode lookahead'), ('div_inline', 'CPU rounds 1-3'))
