@@ -246,3 +246,5 @@ wc14_match_priority = 58
 # wc14-nx (2026-12-25, console run 59): the front end's thread (the score, the messages; 8.5 points of a core) on core 3 while the match
 # is played: the other three are full, and core 3 has 16 points idle.
 wc14_front_end_core3 = true
+# wc14-nx (2026-12-25, the user): true: the game mixes its sound in 2 channels from the start (cpu/wc14_stereo_plan.h). Not bit for bit.
+wc14_audio_stereo = false

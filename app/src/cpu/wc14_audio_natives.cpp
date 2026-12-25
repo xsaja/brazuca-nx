@@ -3,6 +3,10 @@
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
+#include <rex/system/kernel_state.h>
+#include <rex/system/xmemory.h>
+
+#include "cpu/wc14_stereo_plan.h"
 
 REXCVAR_DEFINE_BOOL(wc14_hand_audio_comp, true, "Katamari/Enhancements",
                     "Hand-written native of the game's audio compressor (sub_8392CDF8, 9 % of a core in the match): the channels' "
@@ -27,7 +31,38 @@ REXCVAR_DEFINE_BOOL(wc14_hand_audio_ahead, true, "Katamari/Enhancements",
                     "The game's loop over its voices (sub_83930310) asks for the memory of the ones to come; nothing else changes")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_BOOL(wc14_audio_stereo, false, "Katamari/Enhancements",
+                    "The game mixes its sound in 2 channels from the start, not in 6 and 8 folded into 2 at the end: less work for the "
+                    "sound thread, nearly the same sound (compressors and reverbs hear 2 channels). Taken when the game starts")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 namespace wc14::audio {
+
+// Asked at the first voice, before any sound: the key, and the surrounds' weight in the game's table (read-only data to the game).
+bool StereoOn() {
+  static const bool on = [] {
+    if (!REXCVAR_GET(wc14_audio_stereo)) return false;
+    auto* memory = REX_KERNEL_MEMORY();
+    auto* heap = memory->LookupHeap(kStereoPairs);
+    uint8_t* const pairs = memory->TranslateVirtual<uint8_t*>(kStereoPairs);
+    for (const auto& p : kStereoSurrounds)
+      if (pairs[p.at] != p.was) {
+        REXLOG_WARN("[wc14] the sound in stereo: off, the game's channel table is not the known one ({} is {:02X})", p.at, pairs[p.at]);
+        return false;
+      }
+    if (!heap || !heap->Protect(kStereoPairs, 128, rex::memory::kMemoryProtectRead | rex::memory::kMemoryProtectWrite)) {
+      REXLOG_WARN("[wc14] the sound in stereo: off, the game's channel table cannot be written");
+      return false;
+    }
+    for (const auto& p : kStereoSurrounds) pairs[p.at] = uint8_t(p.was | 0x40);
+    REXLOG_INFO("[wc14] the sound in stereo: ON");
+    return true;
+  }();
+  return on;
+}
+void StereoReport(uint32_t voices, uint32_t changed) {
+  if ((voices & (voices - 1)) == 0) REXLOG_INFO("[wc14] the sound in stereo: {} voices made, {} of them now in 2 channels", voices, changed);
+}
 
 constexpr uint32_t kCount = 6, kTallies = 12;  // as in the header
 extern uint8_t g_on[kCount];

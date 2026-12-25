@@ -6,7 +6,8 @@ wc14_mixer_natives.h) into the generated code: each function asks its native fir
   SITES   at a call inside another function's copy;
   LINES   on a line of a copy: the envelope's last loop (sub_83911270), the look ahead in the loop over the voices
           (sub_83930310; a pure call that returns 0: no branch, so the loop keeps its PGO profile);
-  FILTERS at the entry of functions without a copy, in renut_recomp.N.cpp: a call of wc14_audio_calls.cpp.
+  ENTRIES at the entry of functions without a copy, in renut_recomp.N.cpp: a call of wc14_audio_calls.cpp (three filters, and
+          what makes a voice: wc14_audio_stereo).
 The guard's logged and counted forms stay the generated code. No line is added: the PGO profile, which goes by line, stays valid
 for everything else (a function that asks a native inside its own body loses its own).
 Late in tools/post_codegen.py, on the final text. A second run changes nothing.
@@ -45,7 +46,9 @@ LINES = [  # (the copy, the label before it, the line, what it becomes)
     ('83930310', 'loc_8393042C', '\tr31.u64 = REX_LOAD_U32(r30.u32);',
      '\tr31.u64 = REX_LOAD_U32(r30.u32) + ' + NS + 'VoicesAhead(base, r30.u32);'),
 ]
-FILTERS = ('83911CE8', '83911E48', '83912388')  # Wc14AudioFilterCall's `which`
+FILTER = ' { bool Wc14AudioFilterCall(unsigned, PPCContext&, uint8_t*); if (Wc14AudioFilterCall(%d, ctx, base)) return; }'
+STEREO = ' { bool Wc14StereoVoice(PPCContext&, uint8_t*); if (Wc14StereoVoice(ctx, base)) return; }'
+ENTRIES = (('83911CE8', FILTER % 0), ('83911E48', FILTER % 1), ('83912388', FILTER % 2), ('8393AC80', STEREO))
 PROLOGUE = '\tREX_FUNC_PROLOGUE();'
 
 
@@ -115,26 +118,26 @@ def main():
         edit(header(host), line)
 
     # The functions without a copy: found by their definitions.
-    wanted = {('DEFINE_REX_FUNC(sub_%s) {' % n).encode(): k for k, n in enumerate(FILTERS)}
+    wanted = {('DEFINE_REX_FUNC(sub_%s) {' % n).encode(): k for k, (n, _) in enumerate(ENTRIES)}
 
     def look(path):
         raw = open(path, 'rb').read()
         return [(path, k) for d, k in wanted.items() if d in raw]
     with cf.ThreadPoolExecutor(8) as ex:
         found = [x for l in ex.map(look, sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp')))) for x in l]
-    if sorted(k for _, k in found) != list(range(len(FILTERS))):
-        sys.exit('audio_natives: the filters found: %s' % found)
+    if sorted(k for _, k in found) != list(range(len(ENTRIES))):
+        sys.exit('audio_natives: the entries found: %s' % found)
     for path, k in found:
         def entry(t):
             nl = '\r\n' if '\r\n' in t else '\n'
-            head = 'DEFINE_REX_FUNC(sub_%s) {%s' % (FILTERS[k], nl)
+            head = 'DEFINE_REX_FUNC(sub_%s) {%s' % (ENTRIES[k][0], nl)
             at = t.index(head) + len(head)
             end = t.index(nl, at)
-            new = PROLOGUE + ' { bool Wc14AudioFilterCall(unsigned, PPCContext&, uint8_t*); if (Wc14AudioFilterCall(%d, ctx, base)) return; }' % k
+            new = PROLOGUE + ENTRIES[k][1]
             if t[at:end] == new:
                 return t
             if t[at:end] != PROLOGUE:
-                sys.exit('audio_natives: %s: the first line of sub_%s is not in its known form' % (path, FILTERS[k]))
+                sys.exit('audio_natives: %s: the first line of sub_%s is not in its known form' % (path, ENTRIES[k][0]))
             return t[:at] + new + t[end:]
         edit(path, entry)
     print('audio_natives: %d files %s' % (changed, 'would change' if a.check else 'changed'))

@@ -725,6 +725,22 @@ std::vector<Setting> MakeSettings(const std::string& file) {
       opacity.push_back(C(std::to_string(p) + " %", std::to_string(p), std::to_string(p)));
     add(T_MENUOPACITY, "menu_background_opacity", false, std::move(opacity), 8, Tr(H_MENUOPACITY));  // 80 %
   }
+  // wc14-nx (2026-12-25, the user): the game's sound mixed in stereo (wc14_audio_stereo, cpu/wc14_audio_calls.cpp; off). The voices are
+  // made when the game starts, so it is taken at the next start. The game speaks English and Spanish: so does the row.
+  if (rex::cvar::GetFlagInfo("wc14_audio_stereo")) {
+    const bool spanish = g_lang == 4;  // kMenuLanguageKeys
+    Setting x;
+    x.label = spanish ? "Sonido en estéreo" : "Stereo sound mix";
+    x.key = "wc14_audio_stereo";
+    x.help = spanish ? "El juego mezcla el sonido en 2 canales desde el principio, en vez de en 6 que se juntan en 2 al final. Gasta "
+                       "menos procesador y suena casi igual. Se aplica al reiniciar el juego."
+                     : "The game mixes its sound in 2 channels from the start instead of 6 folded into 2 at the end. Less work for the "
+                       "processor, nearly the same sound. Applies when the game is started again.";
+    x.choices = {C(Tr(C_OFF), "false", "false"), C(Tr(C_ON), "true", "true")};
+    x.default_choice = 0;
+    x.restart = true;
+    s.push_back(std::move(x));
+  }
   if (g_game_rows)  // banjo-nx (2026-11-19): the game's own rows (game_menu.h)
     g_game_rows(s, g_lang, file);
   return s;

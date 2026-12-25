@@ -937,11 +937,23 @@ players; the close-ups of the stands drop a lot. 25 captures.
   Its priority stays 0x3B, under the decoder and the stage. `wc14_front_end_core3_ab_s`: turns, measured, as run 57's. The turns' log lines are now "[wc14] <what>: ...".
 - **The models' matrices** (`wc14_hand_bones`, cpu/hot/wc14_bone_natives.h): sub_82FF6B78 (1.2 points in run 57) and sub_82FF6CA0 (2.3), the frame thread. In the second one some 55 % of the samples
   stand at loads: the game's dcbt is 128 bytes ahead, half a bone's work. Now 640. tools/tests/bone_natives_test.py: 0 different in three flavours. A guess: 3.5 -> 1.5 to 2.
+- **The sound mixed in stereo** (`wc14_audio_stereo`, off; the user's decision, 2026-12-25; the tag `antes-del-estereo` is the tree before it). EAAudioCore's voices are chains of modules made by
+  sub_8393AC80 from a list of 12 bytes a module (+8: the channels that leave it); a match has 80, all the buses made when the game starts, so the key needs a restart. The final buses have 8 channels, most
+  others 6; the output module makes them six and the Switch's fold two. `Wc14StereoVoice` (cpu/wc14_audio_calls.cpp, called at the entry by tools/audio_natives.py) gives sub_8393AC80 a copy of the
+  list with 2 where `StereoPlan` (cpu/wc14_stereo_plan.h) allows it: buses whose modules treat all channels alike, and sounds from their channel changer (Rch0) on: those of 4 channels in 2, those of 1 stay 1. Left: the buses with a gain per loudspeaker (MCG0: two have the centre at 0.03; folded before it the
+  PC's match was 2.5 dB louder, which is how it was found) and the plain buses of 6 made during the match, which may feed them; voices of 6 channels (speech of one channel goes through them, and its centre split in two
+  reached one-channel buses 3 dB louder: found with out/t/path60.py, which follows every sound of the match through the real graph), chains with routers, panners,
+  the game's matrices or mono-to-many modules, and the two buses that routers write to by number. The engine's own table (0x821E92B0) folds the rest; its surrounds get gain 0.707 as the Switch's fold has.
+  Not the same as before: compressors and meters hear 2 channels, what a converted bus sends to a one-channel reverb has the centre 3 dB up and the surrounds 3 dB down, and the surrounds of the few voices of 6 that go to a
+  bus the game made of 2 lose 3 dB.
+  Channels handled in a block, by the PC's match: ~2,200 -> ~1,500. By run 57's functions a guess of 3 to 5 points (the 8 to 15 said before was too much).
+  Tests: tools/tests/stereo_plan_test.py (37 chains; the balance, 0.0001 at most from the fold's); out/t/capt60.py plays the PC's match both ways by a debugger, out/t/cmp60.py compares the mix. Loudness of 60 s of match, left: six channels -32.1 and -30.5 dB,
+  the last rule -32.6, the two wrong ones -29.4 and -29.5; the menu within 0.2 dB in all. One run of the last rule: not heard by anyone yet, nor its cost measured on the console.
 - **Looked at and left:** RexSiteFind (2.1 points, 71 % at one load) waits for the game's own vtable reads; sub_835B4960 and its family (8.5) are flat, no loop, no hot place;
   sub_836174E0 (1.7) follows pointers; the guest's memcpy (2.1).
 - **Another PGO session:** only the functions with natives have lost their profile (the shards' own warnings), and those are straight vector code. A guess: a point at most, for an instrumented build,
   a slow session and a second build. Better once, last, when no native is to come; and with a second half and the minigames in it.
-- **The sum:** ~23 points too many in run 59; panels closed 4.5 to 4.9, front end 8.5, bones 1.5 to 2: 27 to 28 steps a second. The rest would be the stereo mix (8 to 15, a rough guess; the sound no longer bit for bit).
+- **The sum:** ~23 points too many in run 59; panels closed 4.5 to 4.9, front end 8.5, bones 1.5 to 2: 27 to 28 steps a second. With the stereo mix (3 to 5) some 28 to 29.
 
 ## The black stands: the crowd is a resolve the CPU reads
 
