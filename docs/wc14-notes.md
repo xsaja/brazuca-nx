@@ -929,7 +929,7 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **Cheap points not taken:** the panels, open the whole match (4.5 to 4.9 points measured in 56 and 57); core 3 idles 16.2 % (9 at the worst) and the FE thread (8.5) might go there under
   the decoder's priority, if nobody waits for it (not checked).
 
-### For run 60 (written 2026-12-25, not built)
+### For run 60 (built 2026-12-25, not played)
 
 - **The front end's thread on core 3 during the match** (`wc14_front_end_core3`, src/wc14_match_speed.cpp): sub_8235E180, a loop on its own clock (sub_8235A278 -> KeDelayExecutionThread:
   85 % of run 57's stacks); no other thread was seen waiting for it. 8.5 points, 10.6 at most in the match; core 3 idles 16.2 there (9 at the worst). Every second of play (a step over 17 ms on
