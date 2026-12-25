@@ -915,6 +915,20 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **GCC's profile and new code:** an `asm volatile` and any call that is not pure get an arc of their own in gcov's graph, so the function's profile no longer matches. The `__atomic_*`
   and `__builtin_prefetch` builtins and `[[gnu::pure]]` calls do not.
 
+### Run 59 on the console (2026-12-25, 07:23 to 07:45, handheld, stock clocks, a whole match)
+
+- **No hang** in some 20 minutes and nothing over 8 s for the watchdog. One match does not prove the order fix, but nothing speaks against it.
+- **Match speed: no gain.** 25.5 steps a second (85 lines of 10 s with steps over 30 ms), 25.6 in 58, 24.6 in 57 by the same filter (out/t/agg59.py has the threads' part).
+  A step 38.7 ms, 29.2 of them on a core. 60 fps. The match was heavier again: 662 draws a frame (524 in 58, 447 in 57); within a run draws hardly explain a step's
+  length (correlation 0.12), so that is no excuse for the whole of it.
+- **The sound thread: 37.2 -> 32.6 points** (the estimate was 9), the user hears it perfect; 0.24 gaps every 10 s, no block missing in the match.
+- **The user's slow passes are the step's length:** the panel at the captures says 61 to 89 % (07:34:02, a crowd at the goal: 18.4 steps, 53 ms a step, 37 on a core).
+  Not the picture (60 fps) nor the GPU (13 ms). Cores 0-2 are at ~291 of 300.
+- **The bill:** the match some 5.9 points a step a second; fixed ~137 (frame 61, sound 32.6, render 29.9, FE 8.5, panel 3.4 and more in others). 30 steps would be ~315: ~23 too many.
+- **Looked at and left out:** the frame thread's 8,500 yields a second. In run 57's samples its waiting is 0.3 points.
+- **Cheap points not taken:** the panels, open the whole match (4.5 to 4.9 points measured in 56 and 57); core 3 idles 16.2 % (9 at the worst) and the FE thread (8.5) might go there under
+  the decoder's priority, if nobody waits for it (not checked).
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
