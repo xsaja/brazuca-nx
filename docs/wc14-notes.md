@@ -811,7 +811,7 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **The stands' close-ups are the GPU's:** 41 to 47 ms a frame at 460 MHz, 26 to 28 of them in the 1280x736 pass (the scene), 10 in the 1280x720 one. The game's steps go down
   with the frames there (8 to 15 a second, though a step takes 14 ms): the scene itself runs slow. The minigame: 16.7 ms and 60 fps while it waits for START, 23.6 before.
 
-### For run 58 (written and built 2026-12-24, not played yet)
+### For run 58 (written and built 2026-12-24, played the same day)
 
 - **The match thread's priority** (`wc14_match_priority`) at 58 for good; no more turns (run 57: +1.8 steps a second).
 - **What the tests cost, off:** `renut_gpu_profile = 0`, `switch_profile_stacks = false` in the test toml. The panel's graph draws 64 points a line (the worst of each four
@@ -861,6 +861,37 @@ players; the close-ups of the stands drop a lot. 25 captures.
   at 28.3. The scenes after it (teams, stands) are drawn, and there the GPU is the limit, not the CPU.
 - **The way to a match on the PC:** the main menu opens on Skill Games; `46:DOWN` before the A at 48 s goes to Kick Off (out/t/capt4.py). A
   first capture of these calls, by mistake, was of a practice drill: only the match's counts here.
+
+### Run 58 on the console (2026-12-24, 20:05 to 20:13, handheld, stock clocks)
+
+- **It hung** at 20:12:47, scoreboard 20:08, five seconds after a 30 fps cut. No crash report: sound and panel went on, no picture. First time in the runs whose profile is
+  kept (rex_profile.log of runs 1 to 58, searched for it).
+- **What the threads did then** (last two intervals of rex_profile.log, 0.0 fps): the frame thread (#C2F), a worker (#9AC) and a third thread (#9B0, 5 % normally) polled some
+  8,500 to 9,600 times a second with 0.1 ms sleeps, all three from the same moment; the other worker and the main thread slept (0.0 and 0.1 %). Nobody computed.
+  That polling is the job library's wait for a job (sub_823FE2A0 -> sub_823FA0D0 -> sub_823F6128 with 0 ms -> NtYieldExecution -> MaybeYield): in run 57's stacks
+  it is where the main thread yields. The workers' sleep is sub_823FDEF0's wait for its event.
+- **The defect found: a lost wake-up in the game's lock-free job queue, on ARM only.** Who adds a job writes the queue's head and then looks for sleepers
+  (sub_823FD340 -> sub_823FC528: head at +128, sleepers at +256; sub_823FCD18 -> sub_823FC5A8: +4 and +32). Who goes to sleep writes itself among the sleepers and then looks
+  at the queue (sub_823FC578, sub_823FC5F8: the same two functions). Each must see the other's write if its own came later. The library has no `sync` anywhere, only lwsync, which does not order a
+  write before a later read; on the 360 it works, presumably because a stwcx. is done for everybody before the core goes on. Our compare-and-swap is ldxr / stxr with no barrier
+  (tools/guest_cas.py's relaxed form, "exact by the 360's memory model": by the book, not by what the console does). Build 58's code has `stxr` on the head and `ldr` of
+  the sleepers with nothing between: ARM may do the read first. A PC cannot show it: x86's locked instructions are full barriers.
+- **The model** (out/t/jobrace.py, every interleaving of the two halves): with no barrier, or in one half only, there is an end with the worker asleep and a job in the queue; with
+  one in both halves there is none.
+- **What is proved and what is not:** the missing barrier is in the binary, and it leads to the state seen. That this hang was this one is not proved: the stack sampler was off
+  (`switch_profile_stacks = false`) and so was the stall watchdog (`banjo_stall_watch_seconds = 0`). Against the natives of 58: none was computing, and they touch no lock.
+  It is older than 58 (the relaxed form is the base's). A wake-up lost while more jobs keep coming is not a hang, only a job that starts late.
+- **For run 59 (proposed, not written):** `dmb ish` where those two functions begin, and in the library's other pairs of the same shape (sub_823FC628, sub_823FC6C8 against sub_823FC668,
+  sub_823FE238), in the functions and every inlined copy, by a post-codegen step; not at every compare-and-swap (742 functions have one). And `banjo_stall_watch_seconds` on,
+  so that another hang writes every thread's calls.
+- **The match's speed: hardly changed.** By the "match speed" lines with the clock running up to 20:04: 26.2 steps a second (23 lines), and 26.0 in run 57 counted the same way
+  (25 lines; 25.6 over its whole half). A step took 34.8 ms, 26.5 of them on a core (33.3 and 24.1 in 57). Two different matches; the 26 to 27 expected of the changes is not seen as a gain.
+  The user finds corners and high balls less slow. fps 58.7, p95 23.0 ms, p99 40.0; sound 0.25 gaps every 10 s, no block missed.
+- **Before the match (teams, stands): better.** 28.4 fps on average for 25.8 in run 57, the worst 10 s 26.6 for 22.3; GPU 33.0 ms a frame for 38.4, the worst 37.2 for 44.7
+  (seven and eight lines of 10 s; the cameras' order is not the same). The user finds them smoother. No new shader was compiled: the cache made on the PC held.
+- **The shadows:** a close-up of a face at 20:08:53 looked odd to the user. In it the shadow is smooth, no stripes, squares or steps; there is no earlier close-up like it to compare with.
+- **The natives:** speed plan, ways and replay left nothing to the generated code; the fades left 79 % ("not ready"): each result is new, and its first use
+  sets up its memory (sub_837BEEE0), which the native leaves to the game. The real match's calls on the PC were not like that. It can do that step itself.
 
 ## The black stands: the crowd is a resolve the CPU reads
 
