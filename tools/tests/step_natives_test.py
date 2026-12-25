@@ -155,22 +155,27 @@ static void Changed(const std::vector<uint8_t>& calls, uint32_t ms) {
 
 static void Curves(const std::vector<uint8_t>& calls, uint32_t ms) {
   Sum s{"fades"};
+  uint64_t firsts = 0;
   const auto one = [&](const std::vector<uint32_t>& data, uint32_t whole, uint32_t scale, uint32_t kind, bool ready, bool odd) {
-    constexpr uint32_t self = kAt + 0x100, a = kAt + 0x200, b = kAt + 0x300, owner = kAt + 0x2000, what = kAt + 0x400, from = kAt + 0x3000, res = kAt + 0x500, to = kAt + 0x9000;
+    constexpr uint32_t self = kAt + 0x100, a = kAt + 0x200, b = kAt + 0x300, owner = kAt + 0x2000, shape = kAt + 0x2800, what = kAt + 0x400, from = kAt + 0x3000, res = kAt + 0x500, to = kAt + 0x9000;
     const uint32_t n = uint32_t(data.size()), up = 1 + R(9), in = 32 * (1 + R(4)), behind = 32 * (1 + R(4));
     for (uint32_t i = kAt; i < kAt + 0x10000; i += 4) W(i, uint32_t(i * 2654435761u));
     W(self, res); W(self + 4, a); W(self + 8, b); W(self + 32, 0x40); W(a + 8, owner); W(b, what - 0x40); W(owner, up); W(owner + 8, kAt + 0x600); W(owner + 12, 16);
     W(owner - (up << 5) + 48, n << 16); W(what, from); W(what + 4, whole); W(what + 8, kind); W(what + 12, scale);
     W(from + 28, in << 16); W(res, to); W(res + 4, ready ? 0x01000000u : 0); W(to + 28, behind << 16);
     for (uint32_t i = 0; i < n; ++i) W(from + in + 4 * i, data[i]);
-    if (!ready) return;  // the original calls what sets it up, which is not here
+    if (!ready) {  // its first use: the pose's own shape, which says how many numbers are set to 0.0 first (mostly the call's own number)
+      const uint32_t own = 1 + R(9), all = R(3) ? n : R(2) ? n + R(40) : R(n + 1);
+      if (all == n && R(2)) W(to + 20, owner); else W(to + 20, shape), W(shape, own), W(shape - (own << 5) + 48, all << 16);
+      ++firsts;
+    }
     Start(); c0.r3.u64 = self;
     Both(s, __imp__sub_83808690, [](PPCContext& c, uint8_t* b) { return ::wc14::match::Fades(c, b); }, 0x10000, 0, 0, odd, false);
   };
   std::vector<uint32_t> d; uint64_t cut = 0; std::vector<std::vector<uint32_t>> real;
   for (size_t i = 0; i + 16 <= calls.size();) {
     uint32_t h[4]; std::memcpy(h, &calls[i], 16); d.resize(h[0]); for (uint32_t k = 0; k < h[0]; ++k) d[k] = BE(&calls[i + 16 + 4 * k]);
-    one(d, h[1], h[2], h[3], true, false); if (real.size() < 50) real.push_back(d); i += 16 + 4 * size_t(h[0]);
+    one(d, h[1], h[2], h[3], true, false); one(d, h[1], h[2], h[3], false, false); if (real.size() < 50) real.push_back(d); i += 16 + 4 * size_t(h[0]);
   }
   std::printf("  the game's own: %llu, left %llu, different %llu; cycles %llu -> %llu\n", s.ran, s.left, s.bad, s.t0 / (s.n | 1), s.t1 / (s.n | 1));
   static const uint32_t odd_ones[] = {0, 0x80000000, 0x00000001, 0x80000001, 0x7F800000, 0xFF800000, 0x7F7FFFFF, 0x7E800000, 0x7E7FFFFF, 0x3FFFFFFF, 0x7FC00000, 0xFFC00000};
@@ -178,9 +183,9 @@ static void Curves(const std::vector<uint8_t>& calls, uint32_t ms) {
   while (GetTickCount() - t < ms) {
     d.resize(1 + R(R(3) ? 60 : 1000)); const float whole = R(6) ? Un() * 3 : R(2) ? 0.0f : -Un(), scale = R(6) ? Un() * 3 : R(2) ? 1.0f : -Un(); const bool wild = R(4) == 0;
     for (auto& x : d) x = wild && R(4) == 0 ? odd_ones[R(12)] : R(3) ? AsU(Un() * 4) : R(2) ? AsU(whole / (Un() + 1e-3f)) : AsU((Un() - 0.3f) * 1000);
-    one(d, AsU(whole), AsU(scale), R(4), true, false);
+    one(d, AsU(whole), AsU(scale), R(4), R(3) == 0, false);
   }
-  Say(s); g_fail |= s.left || s.ran < 1000;
+  Say(s); std::printf("  first uses of a result: %llu\n", (unsigned long long)firsts); g_fail |= s.left || s.ran < 1000 || firsts < 500;
 }
 static void Ways(const std::vector<uint8_t>& calls, uint32_t ms) {
   Sum s{"lanes"}; constexpr uint32_t from = kAt + 0x100, to = kAt + 0x120, list = kAt + 0x200, men = kAt + 0x1000;

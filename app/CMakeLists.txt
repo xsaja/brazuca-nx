@@ -597,8 +597,10 @@ set(RENUT_SOURCES
     ${BANJO_HOT_SHARD_FILES}  # BANJO_HOT_SHARD_COUNT, above
     # wc14-nx (2026-12-23): the repeated-work census of the hot functions (wc14_repeat_census, off).
     src/cpu/wc14_repeat.cpp
-    # wc14-nx (2026-12-24): the keys of the audio thread's hand natives (cpu/hot/wc14_audio_natives.h).
+    # wc14-nx (2026-12-24): the keys of the audio thread's hand natives (cpu/hot/wc14_audio_natives.h, wc14_mixer_natives.h), and
+    # those the generated files call out of line (a hot source, below).
     src/cpu/wc14_audio_natives.cpp
+    src/cpu/wc14_audio_calls.cpp
     # wc14-nx (2026-12-24): the keys and counters of the match's (cpu/hot/wc14_curve_natives.h, wc14_pose_natives.h, wc14_step_natives.h).
     src/cpu/wc14_match_natives.cpp
     # wc14-nx (2026-12-24): the game thread wakes on time from its waits (wc14_wake_priority).
@@ -618,6 +620,7 @@ if(REXGLUE_PLATFORM_SWITCH)
         # Unleashed's sampling CPU profiler and stall watchdog (libnx only).
         src/profiler/cpu_profiler_switch.cpp
         src/profiler/stall_watch_switch.cpp
+        src/wc14_stall_report.cpp  # wc14-nx (2026-12-24): the game's part of its dumps
         # PGO profile collection (BANJO_PGO=generate; empty otherwise). From sa2-nx.
         src/banjo_pgo.cpp
         # A BOLT-instrumented NRO's counter dumps (tools/switch/bolt; does nothing in any other build).
@@ -785,6 +788,7 @@ endif()
 # 2026-10-22: the bulk shards are the same kind of code (BANJO_HOT_SOURCES: every file that compiles copies).
 set(BANJO_HOT_SOURCES src/cpu/banjo_hot_guest.cpp
     ${BANJO_HOT_SHARD_FILES}
+    src/cpu/wc14_audio_calls.cpp  # wc14-nx (2026-12-24): the audio natives called out of line
 )
 # S4ep2-XBLA-nx (github.com/FurryLilManChild/S4ep2-XBLA-nx, GPL-3.0, 0.5.0; its ce9ec65d "Make the hot-copy sources wait
 # for the code generator on a fresh build"): these include generated/renut_pch.h and generated/hot, so on a fresh tree

@@ -13,9 +13,13 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 
 // Port 167: sdk/src/system/xthread.cpp, every guest thread's guest call chain for the on-demand dump.
 extern "C" size_t RexGuestCallChains(char* out, size_t cap);
+// wc14-nx (2026-12-24): src/wc14_stall_report.cpp, the game's job pools and every guest thread's stack.
+void Wc14StallPools(std::string& out);
+void Wc14StallStacks(std::string& out);
 
 // See os/switch_stall_watch.h. Adapted from the watchdog of battd_nx (source/diag.c): threads are only
 // paused to read their registers and copy the top of their stack, and resumed before anything is formatted,
@@ -408,8 +412,30 @@ namespace
         os::switch_cpu_profiler::WriteLog(out);
     }
 
+    // The guest's side of a dump, once the threads' own lines are in the file (this one may wait for a lock a stuck thread holds).
+    // Port 167 (from fnxf_xiii): every guest thread's guest call chain (sdk xthread.cpp). wc14-nx (2026-12-24): in a stall's
+    // first and third dump too, not only by the file trigger, with the game's job pools and stacks.
+    void DumpGuest()
+    {
+        std::string out;
+        out.reserve(65536);
+        Wc14StallPools(out);
+        os::switch_cpu_profiler::WriteLog(out);
+        static char chains[16384];
+        if (const size_t len = RexGuestCallChains(chains, sizeof(chains)))
+        {
+            const char* head = "[stall] guest call chains (r1, then each frame's saved lr):\n";
+            os::switch_cpu_profiler::WriteLog(head, strlen(head));
+            os::switch_cpu_profiler::WriteLog(chains, len);
+        }
+        out.clear();
+        Wc14StallStacks(out);
+        os::switch_cpu_profiler::WriteLog(out);
+    }
+
     void WatchThread(void*)
     {
+        bool wasOver = false; // wc14-nx (2026-12-24): a stall is one seen by two looks in a row (not the console's own pause)
         int episode = 0;
         bool stalled = false;
         int dumps = 0;
@@ -464,16 +490,7 @@ namespace
                     else
                         snprintf(header, sizeof(header), "on-demand dump (stall_dump): no frame yet");
                     Dump(header, sinceReadS);
-                    // Port 167 (from fnxf_xiii): every guest thread's guest call chain too (sdk xthread.cpp; the file
-                    // trigger only, no controller combination).
-                    static char chains[16384];
-                    const size_t len = RexGuestCallChains(chains, sizeof(chains));
-                    if (len)
-                    {
-                        const char* head = "[stall] guest call chains (r1, then each frame's saved lr):\n";
-                        os::switch_cpu_profiler::WriteLog(head, strlen(head));
-                        os::switch_cpu_profiler::WriteLog(chains, len);
-                    }
+                    DumpGuest();
                 }
             }
 
@@ -513,7 +530,11 @@ namespace
                 }
                 lastHitchReport = now;
             }
-            if (now - lastFrame >= g_thresholdTicks)
+            const bool over = now - lastFrame >= g_thresholdTicks;
+            const bool again = std::exchange(wasOver, over);
+            if (over && !again)
+                continue;
+            if (over)
             {
                 if (!stalled)
                 {
@@ -528,6 +549,8 @@ namespace
                     snprintf(header, sizeof(header), "#%d dump %d: no frame for %.1f s (%llu frames so far)", episode, ++dumps,
                         sinceFrameS, frames);
                     Dump(header, sinceReadS);
+                    if (dumps == 1 || dumps == 3)
+                        DumpGuest();
                     lastDump = armGetSystemTick();
                 }
             }

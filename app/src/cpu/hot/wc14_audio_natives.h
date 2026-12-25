@@ -13,6 +13,12 @@
 //   sub_8390B710  the same filter for one channel, 2.5 points: the input's part four samples at a time.
 //   sub_8390C190  the resampler's interpolation: four samples at a time.
 //
+// For run 59 (the log of 58: the filters left 20 and 40 % of their calls to the generated code, the interpolation 11 %):
+//   sub_83912230 and sub_83925248 with a new cutoff: the game's own maker of the coefficients, then the channels side by side;
+//   sub_83911CE8, sub_83911E48, sub_83912388: three more filters that go channel by channel through sub_8390B710 (three quarters
+//   of its calls), the same way (OtherFilter, in wc14_audio_calls.cpp);
+//   sub_8390C190 for a count that is no multiple of four.
+//
 // Each declines (and the generated code runs) for any call out of those shapes, before it writes anything. Not reproduced:
 // the volatile registers and the dead stack below the caller's frame. tools/audio_natives.py puts the calls in place.
 // Keys: wc14_hand_audio_comp, wc14_hand_audio_biquad, wc14_hand_audio_interp (wc14_audio_natives.cpp).
@@ -21,13 +27,17 @@
 #include <cstdint>
 #include <cstring>
 
+// The makers of the two filters' coefficients (called from their copies' headers, tools/audio_natives.py).
+REX_EXTERN(sub_8390BC88);
+REX_EXTERN(sub_83914208);
+
 namespace wc14::audio {
 
-enum : uint32_t { kComp = 0, kBiquad = 1, kInterp = 2, kCount = 3 };
+enum : uint32_t { kComp = 0, kBiquad = 1, kInterp = 2, kBus = 3, kGain = 4, kAhead = 5, kCount = 6 };
 
 // How many calls each native did and how many it left to the generated code, and why, in the log now and then: run 55's
 // compressor declined nearly every call and only the profile showed it. Racing threads may lose a count, no more.
-enum : uint32_t { kTComp = 0, kTFilter1, kTFilter2, kTFilter, kTInterp, kTallies };
+enum : uint32_t { kTComp = 0, kTFilter1, kTFilter2, kTFilter, kTInterp, kTSend, kTRead, kTScale, kTShape, kTMeter, kTCopy, kTOther, kTallies };
 constexpr uint32_t kReasons = 8;
 struct TallyOf {
   uint32_t calls, declined, why[kReasons];
@@ -42,6 +52,11 @@ void ReportTally(uint32_t which);
   if (!done) [[unlikely]] Bump(t.declined);
   if (n >= 4096u && (n & (n - 1u)) == 0) [[unlikely]] ReportTally(which);
   return done;
+}
+// A filter with nothing to filter at its settings: the generated code's short way out, counted apart from the other declines.
+[[gnu::always_inline]] inline bool Idle(uint32_t which) {
+  Bump(g_tally[which].why[0]);
+  return false;
 }
 // The compressor's declines, each with its reason.
 [[gnu::always_inline]] inline bool No(uint32_t reason) {
@@ -435,14 +450,19 @@ template <uint32_t G>
   }
 }
 
-// Every channel of one of the two filters: its state from self + state, its coefficients at self + coef.
+// Every channel of one of the filters: its state from self + state, its coefficients at self + coef. make(): called once the call
+// is sure to be done here, before the coefficients are read (it may run the game's code: r3, r4 and the volatile registers go).
+template <class M>
 [[gnu::always_inline]] inline bool BiquadAll(PPCContext& __restrict ctx, uint8_t* base, uint32_t self, uint32_t size, uint32_t state,
-                                             uint32_t coef) {
+                                             uint32_t coef, M&& make) {
   Channels c;
   uint8_t* const st = ::banjo::hot::Raw(base, self);
-  if (!Find(base, ctx.r4.u32, st[46], c) || Meet(self, size, c.out, c.out_step * (c.count - 1) + kBytes) ||
+  const uint32_t mixer = ctx.r4.u32;
+  if (!Find(base, mixer, st[46], c) || Meet(self, size, c.out, c.out_step * (c.count - 1) + kBytes) ||
       state + 16 * c.count > coef) [[unlikely]]
     return false;
+  make();
+  ctx.fpscr.disableFlushMode();
   const Coef k(st + coef);
   ::banjo::hot::Card(base, self + state, 16 * c.count);
   for (uint32_t ch = 0; ch < c.count; ++ch) ::banjo::hot::Card(base, c.out + c.out_step * ch, kBytes);
@@ -450,48 +470,113 @@ template <uint32_t G>
   uint8_t* const out = ::banjo::hot::Raw(base, c.out);
   if (c.count <= 4) BiquadLanes<1>(in, out, c, st + state, k);
   else BiquadLanes<2>(in, out, c, st + state, k);
-  Swap(base, ctx.r4.u32);
+  Swap(base, mixer);
   ctx.r3.s64 = 1;
   return true;
+}
+// The game's maker of a filter's coefficients in its caller's frame: r3 = where they go, f1 and on = what they are made of.
+template <class M>
+[[gnu::always_inline]] inline void Make(PPCContext& __restrict ctx, uint32_t at, float f1, M&& maker) {
+  const uint64_t sp = ctx.r1.u64;
+  ctx.r1.u64 = ctx.r1.u32 - 144u;
+  ctx.r3.u64 = at;
+  ctx.f1.f64 = f1;
+  maker();
+  ctx.r1.u64 = sp;
 }
 
 constexpr float kPerRate = 0x1.921fb60000000p+2f;             // 82 01 D9 B4
 constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  // 82 1E BB 88, 82 1E BB AC
+constexpr float kThin = 0x1.99999a0000000p-3f, kWide = 20.0f;                 // 82 00 6F D8, 82 01 DA 04
 
-// sub_83912230 (r3 = the filter, r4 = the mixer): only with the cutoff in range and the same as at the last call.
-[[gnu::always_inline]] inline bool Filter1Run(PPCContext& __restrict ctx, uint8_t* base) {
+// sub_83912230 (r3 = the filter, r4 = the mixer): only with the cutoff in range (else nothing is filtered). maker(): sub_8390BC88.
+template <class M>
+[[gnu::always_inline]] inline bool Filter1Run(PPCContext& __restrict ctx, uint8_t* base, M&& maker) {
   if (!On(kBiquad)) [[unlikely]] return false;
   const uint32_t self = ctx.r3.u32;
   if (!Good(self, 212)) [[unlikely]] return false;
-  const uint8_t* const st = ::banjo::hot::Raw(base, self);
+  uint8_t* const st = ::banjo::hot::Raw(base, self);
   ctx.fpscr.disableFlushMode();
   float f = F32(st + 52) / F32(st + 208) * kPerRate;
-  if (!(f < kHigh)) return false;
+  if (!(f < kHigh)) return Idle(kTFilter1);
   if (f < kLow) f = kLow;
-  if (!(f == F32(st + 204))) return false;
-  return BiquadAll(ctx, base, self, 212, 56, 184);
+  return BiquadAll(ctx, base, self, 212, 56, 184, [&] {
+    if (f == F32(st + 204)) [[likely]] return;
+    Make(ctx, self + 184, f, maker);
+    ::banjo::hot::Card(base, self + 204, 4);
+    PutF32(st + 204, f);
+  });
 }
-[[gnu::always_inline]] inline bool Filter1(PPCContext& __restrict ctx, uint8_t* base) {
-  return Tally(kTFilter1, Filter1Run(ctx, base));
+template <class M>
+[[gnu::always_inline]] inline bool Filter1(PPCContext& __restrict ctx, uint8_t* base, M&& maker) {
+  return Tally(kTFilter1, Filter1Run(ctx, base, maker));
 }
-// sub_83925248: only when it filters (its depth is not 1), did at the last call, and nothing of its settings changed.
-[[gnu::always_inline]] inline bool Filter2Run(PPCContext& __restrict ctx, uint8_t* base) {
+// Three more filters, one loop over the channels for all: which = 0 sub_83911CE8, a high pass; 1 sub_83911E48 and 2 sub_83912388, with
+// a second setting, +60 (1: off), and at +192 whether they filtered at the last call. Off (left to the generated code) where the
+// cutoff would take nothing: from kHigh up in 1, from kLow down in 0 and 2. maker(): sub_8390B9A0, sub_8390BA58, sub_8390BB70.
+template <class M>
+[[gnu::always_inline]] inline bool OtherFilterRun(PPCContext& __restrict ctx, uint8_t* base, uint32_t which, M&& maker) {
+  if (!On(kBiquad)) [[unlikely]] return false;
+  const bool two = which != 0, up = which != 1;
+  const uint32_t self = ctx.r3.u32, size = two ? 228 : 212, coef = two ? 196 : 184, last = two ? 216 : 204;
+  if (!Good(self, size)) [[unlikely]] return false;
+  uint8_t* const st = ::banjo::hot::Raw(base, self);
+  ctx.fpscr.disableFlushMode();
+  float f = F32(st + 52) / F32(st + (two ? 224 : 208)) * kPerRate;
+  const float depth = two ? F32(st + 60) : 0.0f;
+  if (!(up ? f > kLow : f < kHigh) || depth == 1.0f) return Idle(kTOther);
+  if (up ? f > kHigh : f < kLow) f = up ? kHigh : kLow;
+  return BiquadAll(ctx, base, self, size, two ? 64 : 56, coef, [&] {
+    if (two && U32(st + 192) == 0) [[unlikely]] {
+      ::banjo::hot::Card(base, self + 192, 4);
+      PutU32(st + 192, 1);
+    }
+    if (f == F32(st + last) && (!two || depth == F32(st + 220))) [[likely]] return;
+    if (two) ctx.f2.f64 = depth;
+    Make(ctx, self + coef, f, maker);
+    ::banjo::hot::Card(base, self + last, two ? 8 : 4);
+    PutF32(st + last, f);
+    if (two) PutF32(st + 220, F32(st + 60));
+  });
+}
+template <class M>
+[[gnu::always_inline]] inline bool OtherFilter(PPCContext& __restrict ctx, uint8_t* base, uint32_t which, M&& maker) {
+  return Tally(kTOther, OtherFilterRun(ctx, base, which, maker));
+}
+// sub_83925248: only when it filters (its depth is not 1). maker(): sub_83914208 (r3 = the filter, f1 the cutoff, f2 the depth, f3 the
+// width).
+template <class M>
+[[gnu::always_inline]] inline bool Filter2Run(PPCContext& __restrict ctx, uint8_t* base, M&& maker) {
   if (!On(kBiquad)) [[unlikely]] return false;
   const uint32_t self = ctx.r3.u32;
   if (!Good(self, 240)) [[unlikely]] return false;
-  const uint8_t* const st = ::banjo::hot::Raw(base, self);
+  uint8_t* const st = ::banjo::hot::Raw(base, self);
   ctx.fpscr.disableFlushMode();
   float f = F32(st + 52) / F32(st + 236) * kPerRate;
   if (f < kLow) f = kLow;
   if (f > kHigh) f = kHigh;
   const float depth = F32(st + 60);
-  if (depth == 1.0f || U32(st + 200) == 0 || !(f == F32(st + 224)) || !(depth == F32(st + 228)) ||
-      !(F32(st + 68) == F32(st + 232)))
-    return false;
-  return BiquadAll(ctx, base, self, 240, 72, 204);
+  if (depth == 1.0f) return Idle(kTFilter2);
+  return BiquadAll(ctx, base, self, 240, 72, 204, [&] {
+    if (U32(st + 200) == 0) [[unlikely]] {
+      ::banjo::hot::Card(base, self + 200, 4);
+      PutU32(st + 200, 1);
+    }
+    const float width = F32(st + 68);
+    if (f == F32(st + 224) && depth == F32(st + 228) && width == F32(st + 232)) [[likely]] return;
+    ctx.f2.f64 = depth;
+    ctx.f3.f64 = width < kThin ? kThin : width > kWide ? kWide : width;
+    Make(ctx, self, f, maker);
+    ctx.fpscr.disableFlushMode();
+    ::banjo::hot::Card(base, self + 224, 12);
+    PutF32(st + 224, f);
+    PutF32(st + 228, F32(st + 60));
+    PutF32(st + 232, F32(st + 68));
+  });
 }
-[[gnu::always_inline]] inline bool Filter2(PPCContext& __restrict ctx, uint8_t* base) {
-  return Tally(kTFilter2, Filter2Run(ctx, base));
+template <class M>
+[[gnu::always_inline]] inline bool Filter2(PPCContext& __restrict ctx, uint8_t* base, M&& maker) {
+  return Tally(kTFilter2, Filter2Run(ctx, base, maker));
 }
 
 // sub_8390B710 (r3 = state, r4 = out, r5 = in, r6 = coefficients, r7 = samples): one channel.
@@ -544,7 +629,7 @@ constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  //
 [[gnu::always_inline]] inline bool InterpolateRun(PPCContext& __restrict ctx, uint8_t* base, uint32_t count, uint32_t in, uint32_t out,
                                                uint32_t at, uint32_t frac, uint32_t step) {
   if (!On(kInterp)) [[unlikely]] return false;
-  if (count == 0 || (count & 3u) || count > 2048u || step > 0x80000u || !Good(at, 4) || !Good(frac, 4)) [[unlikely]] return false;
+  if (count == 0 || count > 2048u || step > 0x80000u || !Good(at, 4) || !Good(frac, 4)) [[unlikely]] return false;
   uint8_t *const pa = ::banjo::hot::Raw(base, at), *const pf = ::banjo::hot::Raw(base, frac);
   uint32_t index = U32(pa), acc = U16(pf);
   if (index > 0x100000u) [[unlikely]] return false;
@@ -558,7 +643,7 @@ constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  //
   const V scale = SplatU(0x377FFC9Cu);
   const I low = simde_mm_set1_epi32(0xFFFF), four = simde_mm_set1_epi32(int32_t(4 * step));
   I pos = simde_mm_set_epi32(int32_t(acc + 3 * step), int32_t(acc + 2 * step), int32_t(acc + step), int32_t(acc));
-  for (const uint8_t* const end = o + bytes; o != end; o += 16) {
+  for (const uint8_t* const end = o + (bytes & ~15u); o != end; o += 16) {
     const auto pair = [&](uint32_t a) { return p + 4 * uint64_t(a >> 16); };
     const I ab = simde_mm_unpacklo_epi64(simde_mm_loadl_epi64((const I*)pair(acc)), simde_mm_loadl_epi64((const I*)pair(acc + step)));
     const I cd = simde_mm_unpacklo_epi64(simde_mm_loadl_epi64((const I*)pair(acc + 2 * step)),
@@ -574,6 +659,11 @@ constexpr float kLow = 0x1.9bc65e0000000p-9f, kHigh = 0x1.91b8c40000000p+1f;  //
     StoreR(o, Fma(simde_mm_sub_ps(x1, x0), f, x0));
     pos = simde_mm_add_epi32(pos, four);
     acc += 4 * step;
+  }
+  for (uint32_t k = count & 3u; k; --k, o += 4, acc += step) {
+    const uint8_t* const x = p + 4 * uint64_t(acc >> 16);
+    const float x0 = F32(x), x1 = F32(x + 4);
+    PutF32(o, __builtin_fmaf(x1 - x0, float(int32_t(acc & 0xFFFFu)) * 0x1.fff938p-17f, x0));
   }
   ::banjo::hot::Card(base, at, 4);
   ::banjo::hot::Card(base, frac, 4);

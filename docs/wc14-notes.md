@@ -870,28 +870,50 @@ players; the close-ups of the stands drop a lot. 25 captures.
   8,500 to 9,600 times a second with 0.1 ms sleeps, all three from the same moment; the other worker and the main thread slept (0.0 and 0.1 %). Nobody computed.
   That polling is the job library's wait for a job (sub_823FE2A0 -> sub_823FA0D0 -> sub_823F6128 with 0 ms -> NtYieldExecution -> MaybeYield): in run 57's stacks
   it is where the main thread yields. The workers' sleep is sub_823FDEF0's wait for its event.
-- **The defect found: a lost wake-up in the game's lock-free job queue, on ARM only.** Who adds a job writes the queue's head and then looks for sleepers
-  (sub_823FD340 -> sub_823FC528: head at +128, sleepers at +256; sub_823FCD18 -> sub_823FC5A8: +4 and +32). Who goes to sleep writes itself among the sleepers and then looks
-  at the queue (sub_823FC578, sub_823FC5F8: the same two functions). Each must see the other's write if its own came later. The library has no `sync` anywhere, only lwsync, which does not order a
-  write before a later read; on the 360 it works, presumably because a stwcx. is done for everybody before the core goes on. Our compare-and-swap is ldxr / stxr with no barrier
-  (tools/guest_cas.py's relaxed form, "exact by the 360's memory model": by the book, not by what the console does). Build 58's code has `stxr` on the head and `ldr` of
-  the sleepers with nothing between: ARM may do the read first. A PC cannot show it: x86's locked instructions are full barriers.
-- **The model** (out/t/jobrace.py, every interleaving of the two halves): with no barrier, or in one half only, there is an end with the worker asleep and a job in the queue; with
-  one in both halves there is none.
-- **What is proved and what is not:** the missing barrier is in the binary, and it leads to the state seen. That this hang was this one is not proved: the stack sampler was off
-  (`switch_profile_stacks = false`) and so was the stall watchdog (`banjo_stall_watch_seconds = 0`). Against the natives of 58: none was computing, and they touch no lock.
-  It is older than 58 (the relaxed form is the base's). A wake-up lost while more jobs keep coming is not a hang, only a job that starts late.
-- **For run 59 (proposed, not written):** `dmb ish` where those two functions begin, and in the library's other pairs of the same shape (sub_823FC628, sub_823FC6C8 against sub_823FC668,
-  sub_823FE238), in the functions and every inlined copy, by a post-codegen step; not at every compare-and-swap (742 functions have one). And `banjo_stall_watch_seconds` on,
-  so that another hang writes every thread's calls.
+- **The cause, as understood later the same night (this section first blamed a lost wake-up):** the game's job library (guest 0x823F9000 to 0x823FF000) counts on
+  what the 360's cores do beyond PowerPC's written rules, and ARM does not do it. Two holes have the shape:
+  - *Jobs lost for good.* Who adds a job writes the list's old head into the job's link and then makes the job the head (sub_823FA580: a plain store, then stwcx.), with no order
+    between the two. ARM may show the new head first; who takes that job reads a link that is not there yet, and the rest of the list is gone. Who waits for one of those jobs
+    waits for ever: the state seen (workers asleep, the main thread waiting).
+  - *A lost wake-up* (sub_823FD340 against sub_823FC5F8 and sub_823FC578: each side writes its half and then reads the other's). Real too, but a worker's sleep ends by
+    itself after 1,000 ms (pool + 4052, seen in the PC's memory): a second at most, not a hang.
+  The same lack of order was in a job's end (sub_823FD9B0 -> sub_823FC110), the animation's ring (sub_837B59A0, sub_837B5A78) and the motion cache's lock (sub_836CD560).
+  A PC cannot show any of it: x86's locked instructions are full barriers.
+- **What is proved and what is not:** the missing order is in the binary of 58 and can lead to the state seen. That this hang was this one is not proved: the stack sampler
+  (`switch_profile_stacks = false`) and the stall watchdog (`banjo_stall_watch_seconds = 0`) were off. Against the natives of 58: none was computing, and they touch no lock.
+  It is older than 58 (the relaxed form is the base's).
 - **The match's speed: hardly changed.** By the "match speed" lines with the clock running up to 20:04: 26.2 steps a second (23 lines), and 26.0 in run 57 counted the same way
   (25 lines; 25.6 over its whole half). A step took 34.8 ms, 26.5 of them on a core (33.3 and 24.1 in 57). Two different matches; the 26 to 27 expected of the changes is not seen as a gain.
-  The user finds corners and high balls less slow. fps 58.7, p95 23.0 ms, p99 40.0; sound 0.25 gaps every 10 s, no block missed.
+  58's match was also the heavier one (526 draws a frame for 443, 19 % more), so
+  that there was no gain is not shown either. The user finds corners and high balls less slow. fps 58.7, p95 23.0 ms, p99 40.0; sound 0.25 gaps every 10 s, no block missed.
 - **Before the match (teams, stands): better.** 28.4 fps on average for 25.8 in run 57, the worst 10 s 26.6 for 22.3; GPU 33.0 ms a frame for 38.4, the worst 37.2 for 44.7
   (seven and eight lines of 10 s; the cameras' order is not the same). The user finds them smoother. No new shader was compiled: the cache made on the PC held.
 - **The shadows:** a close-up of a face at 20:08:53 looked odd to the user. In it the shadow is smooth, no stripes, squares or steps; there is no earlier close-up like it to compare with.
 - **The natives:** speed plan, ways and replay left nothing to the generated code; the fades left 79 % ("not ready"): each result is new, and its first use
   sets up its memory (sub_837BEEE0), which the native leaves to the game. The real match's calls on the PC were not like that. It can do that step itself.
+
+### For run 59 (written 2026-12-24, not built)
+
+- **The job library's order** (`tools/guest_order.py`, `sdk/include/rex/ppc/guest_order.h`; off with `REX_GUEST_ORDER_OFF`): its compare-and-swaps, additions and looks at a job
+  are ordered in the functions and every inlined copy (1,102 bodies, 83 sums, 20 looks at a job). Reference counts stay relaxed (atomic, no order needed). About 17,000 a second in
+  run 57: 0.2 to 0.3 % of one core. `tools/tests/guest_order_test.py`.
+- **The watchdog is on** (`banjo_stall_watch_seconds = 8`, `banjo_stall_watch_waits = false`: the waits' notes cost at every wait). It costs a look every 250 ms. With no frame for 8 s
+  it writes every thread's place to logs/rex/banjo_profiler.log and, new (`src/wc14_stall_report.cpp`, first and third dump), the job pools, the guest call chains and the stacks.
+  A stall must be seen by two looks in a row, so coming back from the HOME menu is not one. The pools: guest 0x83CE8DB0 -> object -> handles -> first word the pool; +128 the queue,
+  +640 the jobs' list (linked at +40), +1024 the second one, +4000 the flags, +4096 the workers.
+- **The fades' native** does the first-use step itself (it left 79 % to the generated code in run 58).
+- **The sound thread** (`cpu/hot/wc14_mixer_natives.h`, `wc14_audio_natives.h`, `cpu/wc14_audio_calls.cpp`; put in by `tools/audio_natives.py`), all bit for bit: a voice's send into a bus
+  (sub_83927698), a bus's reading and clearing (sub_83928410, without its lock when it is empty: 1,044 of the 1,200 reads captured), the gain (sub_83903B08), the envelope's last loop
+  (in sub_83911270), the level meter (sub_83916C60), the resampler's copy, three more filters (sub_83911CE8, sub_83911E48, sub_83912388), the interpolation at any count, and the next
+  voices asked for ahead. Keys `wc14_hand_audio_bus`, `_gain`, `_ahead` with the older `_comp`, `_biquad`, `_interp`. Tests: `tools/tests/audio_natives_test.py`,
+  `tools/tests/mixer_natives_test.py` (4,200 sends and 1,200 reads of a real match among them). By run 57's samples they are 9 of the sound thread's 36 points: an estimate, and
+  run 57's and 58's were too kind.
+- **Known about the sound:** the engine is EA's EAAudioCore, always six channels to the output. 17.7 % of the channels added are exact silence and 42.4 % of the sends peak under
+  1e-6. Leaving those out, or mixing in stereo (6 -> 2 channels), would not be bit for bit: only if the user wants it.
+- **A trip to memory is some 250 cycles** at stock clocks (the prefetch model had 120). With that the 33 rules in the code are worth 3.4 % in the model and each new one 0.03 to 0.08 %:
+  not done; the search was stopped with its rules so far in out/census/pf_250.txt.part.
+- **GCC's profile and new code:** an `asm volatile` and any call that is not pure get an arc of their own in gcov's graph, so the function's profile no longer matches. The `__atomic_*`
+  and `__builtin_prefetch` builtins and `[[gnu::pure]]` calls do not.
 
 ## The black stands: the crowd is a resolve the CPU reads
 

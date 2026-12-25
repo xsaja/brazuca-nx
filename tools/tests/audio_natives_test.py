@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """wc14-nx (2026-12-24): the natives of app/src/cpu/hot/wc14_audio_natives.h against the generated functions, on the PC, bit for
-bit: the compressor (sub_8392CDF8), the two filters of every channel (sub_83912230, sub_83925248), the filter of one channel
-(sub_8390B710) and the resampler's interpolation (sub_8390C190). The generated functions and everything they call come from
-app/generated as they are, in one program with the natives (clang, the generated pch). Random samples (silence, denormals,
+bit: the compressor (sub_8392CDF8), the filters of every channel (sub_83912230, sub_83925248, sub_83911CE8, sub_83911E48,
+sub_83912388) with the game's makers of their coefficients, the filter of one channel (sub_8390B710) and the resampler's
+interpolation (sub_8390C190). The generated functions and everything they call come from app/generated as they are, in one program
+with the natives (clang, the generated pch). Random samples (silence, denormals,
 infinities, NaNs, huge values among them), settings, channel counts, strides; several blocks in a row on the same state, as
 the game does. Compared: every byte of the guest memory but the dead stack, r1, r3 where it returns something, and that every page
-the original marks as stored is marked by the native. Twice: vmaddfp as the PC makes it and as one fused operation (the Switch's).
+the original marks as stored is marked by the native, and the flush mode (denormals) both leave: the code after a call may count on
+it (tools/flush_mode_flow.py). Entered in either mode. Twice: vmaddfp as the PC makes it and as one fused operation (the Switch's).
 Two NaNs are equal whatever their payload. Run: py -E tools/tests/audio_natives_test.py [seed]
 """
 import concurrent.futures as cf, glob, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace('\\', '/')
 CLANG = os.environ.get('CLANGXX') or 'C:/Program Files/LLVM/bin/clang++.exe'
-WANT = ('8392CDF8', '83912230', '83925248', '8390B710', '8390C190')
+WANT = ('8392CDF8', '83912230', '83925248', '8390B710', '8390C190', '83911CE8', '83911E48', '83912388')
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 20261224
 
 
@@ -56,7 +58,7 @@ MAIN = r'''
 #include "cpu/hot/banjo_hand_natives.h"
 #include "cpu/hot/wc14_audio_natives.h"
 namespace banjo::hand { uint8_t g_state[kNatives]; uint8_t Init(uint32_t which) { return g_state[which] = 2; } }
-namespace wc14::audio { uint8_t g_on[kCount] = {2, 2, 2}; bool Read(uint32_t) { return true; } TallyOf g_tally[kTallies]; void ReportTally(uint32_t) {} }
+namespace wc14::audio { uint8_t g_on[kCount] = {2, 2, 2, 2, 2, 2}; bool Read(uint32_t) { return true; } TallyOf g_tally[kTallies]; void ReportTally(uint32_t) {} }
 namespace rex::syscount { void CensusSite(unsigned) {} void Census(unsigned, unsigned long long) {} }
 extern "C" { volatile unsigned long long g_rex_flush_flow_checked, g_rex_ro_checked; }
 #undef REX_INL
@@ -64,6 +66,7 @@ extern "C" { volatile unsigned long long g_rex_flush_flow_checked, g_rex_ro_chec
 static uint64_t g_flow_wrong;
 extern "C" void RexFlushFlowMismatch(int) noexcept { ++g_flow_wrong; }
 extern "C" void RexRoMismatch(unsigned) noexcept {}
+extern "C" bool Wc14AudioFilterCall(unsigned, PPCContext&, uint8_t*) { return false; }  // the originals run as generated
 extern "C" unsigned long long Wc14RepeatCall(unsigned, const PPCContext&, const unsigned char*) noexcept { return 0; }
 @DECLS@
 @LOST@
@@ -86,7 +89,8 @@ static void W(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); std::memcpy(M(
 static void F(uint32_t a, float f) { uint32_t u; std::memcpy(&u, &f, 4); W(a, u); }
 static float G(uint32_t a) { uint32_t u; std::memcpy(&u, M(a), 4); u = __builtin_bswap32(u); float f; std::memcpy(&f, &u, 4); return f; }
 static std::vector<uint8_t> before(kSize), want(kSize);
-static const char* kName[5] = {"compressor", "filter 1", "filter 2", "one channel", "interpolation"};
+constexpr uint32_t kKinds = 8;
+static const char* kName[kKinds] = {"compressor", "filter 1", "filter 2", "one channel", "interpolation", "high pass", "shelf, down", "shelf, up"};
 // the mixer's two channel sets
 constexpr uint32_t kSelf = kAt + 0x1000, kMixer = kAt + 0x2000, kSetA = kMixer + 0x7A00, kSetB = kSetA + 32, kBufA = kAt + 0x10000, kBufB = kAt + 0x20000, kSide = kAt + 0x1800, kBlockAt = kAt + 0x30000;
 static void Fill(uint32_t a, uint32_t n) { for (uint32_t i = 0; i < n; ++i) F(a + 4 * i, Sample()); }
@@ -118,14 +122,15 @@ int main() {
   if (FILE* f = std::fopen("@IMAGE@", "rb")) { std::fread(g_base + 0x82000000u, 1, 0x4000000, f); std::fclose(f); } else { std::printf("no image\n"); return 2; }
   for (auto& b : ::banjo::hand::g_state) b = 2;
   uint8_t* const m = M(kAt);
-  uint64_t ran[5] = {}, declined[5] = {}, bad[5] = {}, cards = 0, nans = 0, sides = 0, side_ran = 0, bad_locks = 0;
+  uint64_t ran[kKinds] = {}, declined[kKinds] = {}, bad[kKinds] = {}, idle[kKinds] = {}, modes = 0, cards = 0, nans = 0, sides = 0, side_ran = 0, bad_locks = 0;
   static PPCContext c0, c1;
-  const DWORD t0 = GetTickCount(); uint64_t tick[5][2] = {}, q0, q1;
+  const DWORD t0 = GetTickCount(); uint64_t tick[kKinds][2] = {}, q0, q1;
   for (uint32_t it = 0; GetTickCount() - t0 < @MS@; ++it) {
-    const uint32_t which = it % 5;
+    const uint32_t which = it % kKinds;
     const uint32_t n = R(10) == 0 ? 1 + R(9) : R(2) ? 6 : R(2) ? 2 : 4;
     std::memset(m, 0, 0xC000);
-    const uint32_t blocks = which < 3 ? 1 + R(6) : 1;
+    const bool all = which < 3 || which > 4;  // every channel of the block
+    const uint32_t blocks = all ? 1 + R(6) : 1;
     // the channel sets
     const uint32_t step = R(20) == 0 ? 256 + 4 * R(64) : 256;
     W(kMixer + 30860, kSetA); W(kMixer + 30864, kSetB);
@@ -138,20 +143,33 @@ int main() {
       W(kSelf + 76, 1 + R(R(2) ? 500 : 60000)); W(kSelf + 80, 1 + R(60000)); M(kSelf + 92)[0] = R(60) != 0;
     } else if (which == 1) {
       M(kSelf + 46)[0] = uint8_t(n); F(kSelf + 208, 48000.0f);
-      F(kSelf + 52, R(9) == 0 ? 30000.0f : R(9) == 0 ? 1.0f : 20.0f + Un() * 20000.0f); F(kSelf + 204, R(4) ? 0.0f : 9.0f);
+      F(kSelf + 204, R(4) ? 0.0f : 9.0f);
       Fill(kSelf + 56, 4 * n);
+    } else if (which == 5) {
+      M(kSelf + 46)[0] = uint8_t(n); F(kSelf + 208, 48000.0f); F(kSelf + 204, R(4) ? 0.0f : 9.0f);
+      Fill(kSelf + 56, 4 * n);
+    } else if (which > 5) {
+      M(kSelf + 46)[0] = uint8_t(n); F(kSelf + 224, 48000.0f); W(kSelf + 192, R(9) != 0);
+      Fill(kSelf + 64, 4 * n);
     } else if (which == 2) {
       M(kSelf + 46)[0] = uint8_t(n); F(kSelf + 236, 48000.0f);
-      F(kSelf + 52, R(9) == 0 ? 30000.0f : 20.0f + Un() * 20000.0f); F(kSelf + 60, R(9) ? 0.1f + 3 * Un() : 1.0f); F(kSelf + 68, 0.2f + 5 * Un()); W(kSelf + 200, R(9) != 0);
+      W(kSelf + 200, R(9) != 0);
       Fill(kSelf + 72, 4 * n);
     }
     for (uint32_t b = 0; b < blocks; ++b) {
       if (b) Loudness();
+      if (all && which && (b == 0 || R(3) == 0)) {  // new settings
+        const uint32_t k = R(9);
+        F(kSelf + 52, k == 0 ? 30000.0f : k == 1 ? 1.0f : k == 2 ? 20.0f + 100 * Un() : 20.0f + Un() * 20000.0f);
+        if (which != 1 && which != 5) F(kSelf + 60, R(9) ? 0.1f + 3 * Un() : 1.0f);
+        if (which == 2) F(kSelf + 68, R(6) == 0 ? 0.3f * Un() : R(6) == 0 ? 15 + 10 * Un() : 0.2f + 5 * Un());
+      }
       const uint32_t in = G(kMixer) == 0 ? __builtin_bswap32(*(uint32_t*)M(__builtin_bswap32(*(uint32_t*)M(kMixer + 30860)) + 4)) : 0;
       std::memset(&c0, 0, sizeof(c0));
       c0.fpscr.InitHost();
+      R(2) ? c0.fpscr.enableFlushModeUnconditional() : c0.fpscr.disableFlushModeUnconditional();
       c0.r1.u64 = kSp; c0.r3.u64 = kSelf; c0.r4.u64 = kMixer;
-      if (which < 3) Fill(in, 256 + step * (n - 1));
+      if (all) Fill(in, 256 + step * (n - 1));
       if (which == 0) {
         c0.r5.u64 = n; c0.r8.u64 = R(8) == 0;
         if (R(100) < 94) {  // the side input, as the game has it
@@ -170,7 +188,7 @@ int main() {
         c0.r4.u64 = dst; c0.r5.u64 = kBufA; c0.r6.u64 = kSelf + 64; c0.r7.u64 = cnt;
       }
       if (which == 4) {
-        const uint32_t cnt = R(4) ? 256 : R(12) == 0 ? 1 + R(300) : 4 * (1 + R(80));
+        const uint32_t cnt = R(4) ? 256 : R(2) ? 1 + R(300) : 4 * (1 + R(80));
         c0.r3.u64 = cnt; c0.r4.u64 = kBufA + 4 * R(8); c0.r5.u64 = kBufB + 4 * R(8); c0.r6.u64 = kSelf; c0.r7.u64 = kSelf + 4; c0.r8.u64 = R(4) ? R(0x20000) : R(3) ? 0x10000 : R(0x60000);
         W(kSelf, R(20)); W(kSelf + 4, uint32_t(rng())); Fill(kBufA, 2100);
       }
@@ -180,25 +198,33 @@ int main() {
       std::memset(g_base, 1, 0x100000);
       g_locks.clear(); q0 = __rdtsc();
       switch (which) { case 0: __imp__sub_8392CDF8(c0, g_base); break; case 1: __imp__sub_83912230(c0, g_base); break; case 2: __imp__sub_83925248(c0, g_base); break;
-                       case 3: __imp__sub_8390B710(c0, g_base); break; default: __imp__sub_8390C190(c0, g_base); }
+                       case 3: __imp__sub_8390B710(c0, g_base); break; case 4: __imp__sub_8390C190(c0, g_base); break;
+                       case 5: __imp__sub_83911CE8(c0, g_base); break; case 6: __imp__sub_83911E48(c0, g_base); break; default: __imp__sub_83912388(c0, g_base); }
       q1 = __rdtsc() - q0;
-      c0.fpscr.disableFlushModeUnconditional();
+      const uint32_t mode = c0.fpscr.csr & c0.fpscr.FlushMask;
+      if ((c0.fpscr.getcsr() & c0.fpscr.FlushMask) != mode) { std::printf("the host's mode is not the context's\n"); return 5; }
       std::memcpy(want.data(), m, kSize);
       const std::vector<uint32_t> locks = g_locks; g_locks.clear();
       uint8_t marked[0x3C];
       std::memcpy(marked, g_base + (kAt >> 12), 0x3C);
       std::memcpy(m, before.data(), kSize);
       std::memset(g_base, 1, 0x100000);
-      bool ok = false; g_native = 1; q0 = __rdtsc();
+      bool ok = false; g_native = 1; c1.fpscr.setcsr(c1.fpscr.csr); q0 = __rdtsc();
+      const uint32_t idles = wc14::audio::g_tally[wc14::audio::kTFilter1].why[0] + wc14::audio::g_tally[wc14::audio::kTFilter2].why[0] + wc14::audio::g_tally[wc14::audio::kTOther].why[0];
       switch (which) {
         case 0: ok = wc14::audio::Compressor(c1, g_base, [&] { __imp__sub_82434C08(c1, g_base); }, [&](bool on) { on ? __imp__RtlEnterCriticalSection(c1, g_base) : __imp__RtlLeaveCriticalSection(c1, g_base); }); break;
-        case 1: ok = wc14::audio::Filter1(c1, g_base); break;
-        case 2: ok = wc14::audio::Filter2(c1, g_base); break;
+        case 1: ok = wc14::audio::Filter1(c1, g_base, [&] { __imp__sub_8390BC88(c1, g_base); }); break;
+        case 2: ok = wc14::audio::Filter2(c1, g_base, [&] { __imp__sub_83914208(c1, g_base); }); break;
         case 3: ok = wc14::audio::Filter(c1, g_base); break;
-        default: ok = wc14::audio::Interpolate(c1, g_base, c1.r3.u32, c1.r4.u32, c1.r5.u32, c1.r6.u32, c1.r7.u32, c1.r8.u32);
+        case 4: ok = wc14::audio::Interpolate(c1, g_base, c1.r3.u32, c1.r4.u32, c1.r5.u32, c1.r6.u32, c1.r7.u32, c1.r8.u32); break;
+        default: ok = wc14::audio::OtherFilter(c1, g_base, which - 5, [&] { which == 5 ? __imp__sub_8390B9A0(c1, g_base) : which == 6 ? __imp__sub_8390BA58(c1, g_base) : __imp__sub_8390BB70(c1, g_base); });
       }
       q0 = __rdtsc() - q0;
+      const uint32_t mode1 = c1.fpscr.csr & c1.fpscr.FlushMask;
+      if ((c1.fpscr.getcsr() & c1.fpscr.FlushMask) != mode1) { std::printf("the host's mode is not the context's\n"); return 5; }
+      idle[which] += wc14::audio::g_tally[wc14::audio::kTFilter1].why[0] + wc14::audio::g_tally[wc14::audio::kTFilter2].why[0] + wc14::audio::g_tally[wc14::audio::kTOther].why[0] - idles;
       c1.fpscr.disableFlushModeUnconditional();
+      if (ok && mode != mode1 && modes++ < 8) std::printf("%s: leaves the flush mode %s, the original %s\n", kName[which], mode1 ? "on" : "off", mode ? "on" : "off");
       if (ok) tick[which][0] += q1, tick[which][1] += q0;
       if (!ok) {
         ++declined[which];
@@ -209,7 +235,7 @@ int main() {
       ++ran[which];
       if (had_side) ++side_ran;
       if (locks != g_locks && bad_locks++ < 4) std::printf("%s: the lock's calls differ (%zu, %zu words)\n", kName[which], locks.size(), g_locks.size());
-      bool diff = c1.r1.u64 != kSp || ((which == 1 || which == 2) && c1.r3.u32 != c0.r3.u32);
+      bool diff = c1.r1.u64 != kSp || (all && which && c1.r3.u32 != c0.r3.u32);
       for (uint32_t i = 0; i < kDead - kAt; i += 4) {
         uint32_t a, b2; std::memcpy(&a, want.data() + i, 4); std::memcpy(&b2, m + i, 4);
         if (a == b2) continue;
@@ -223,9 +249,10 @@ int main() {
       std::memcpy(m, want.data(), kSize);
     }
   }
-  bool fail = cards != 0 || bad_locks != 0 || side_ran < 2000;
+  bool fail = cards != 0 || bad_locks != 0 || side_ran < 2000 || modes != 0;
   std::printf("compressor calls with a side input: %llu made, %llu done by the native; lock calls different: %llu\n", sides, side_ran, bad_locks);
-  for (uint32_t w = 0; w < 5; ++w) { std::printf("%-14s %8llu compared, %7llu declined, %llu different, on this PC %.2f times as fast\n", kName[w], ran[w], declined[w], bad[w], double(tick[w][0]) / double(tick[w][1] | 1)); fail |= bad[w] || ran[w] < 2000; }
+  for (uint32_t w = 0; w < kKinds; ++w) { std::printf("%-14s %8llu compared, %7llu declined (%llu with nothing to filter), %llu different, on this PC %.2f times as fast\n", kName[w], ran[w], declined[w], idle[w], bad[w], double(tick[w][0]) / double(tick[w][1] | 1)); fail |= bad[w] || ran[w] < 2000; }
+  std::printf("calls that leave another flush mode: %llu\n", modes);
   std::printf("pages the original marks and the native does not: %llu; NaNs with other payload bits: %llu; flush modes proved wrongly: %llu\n", cards, nans, g_flow_wrong);
   std::puts(fail ? "FAILED" : "OK");
   return fail;

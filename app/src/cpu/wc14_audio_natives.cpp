@@ -1,4 +1,4 @@
-// wc14-nx (2026-12-24): the keys of the audio thread's hand natives (cpu/hot/wc14_audio_natives.h).
+// wc14-nx (2026-12-24): the keys of the audio thread's hand natives (cpu/hot/wc14_audio_natives.h, wc14_mixer_natives.h).
 #include <cstdint>
 
 #include <rex/cvar.h>
@@ -15,41 +15,59 @@ REXCVAR_DEFINE_BOOL(wc14_hand_audio_biquad, true, "Katamari/Enhancements",
 REXCVAR_DEFINE_BOOL(wc14_hand_audio_interp, true, "Katamari/Enhancements",
                     "Hand-written native of the game's resampler (sub_8390C190): four samples at a time; the same bytes")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(wc14_hand_audio_bus, true, "Katamari/Enhancements",
+                    "Hand-written natives of the game's mixing buses (sub_83927698, sub_83928410, 8 % of a core in the match, most of it "
+                    "waiting for memory): their lines asked for ahead, an empty bus answered at once; the same bytes")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(wc14_hand_audio_gain, true, "Katamari/Enhancements",
+                    "Hand-written natives of the game's audio gains, envelopes and level meters (sub_83903B08, sub_83911270, "
+                    "sub_83916C60, 3 % of a core in the match); the same bytes")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(wc14_hand_audio_ahead, true, "Katamari/Enhancements",
+                    "The game's loop over its voices (sub_83930310) asks for the memory of the ones to come; nothing else changes")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace wc14::audio {
 
-extern uint8_t g_on[3];
+constexpr uint32_t kCount = 6, kTallies = 12;  // as in the header
+extern uint8_t g_on[kCount];
 bool Read(uint32_t which);
 
 struct TallyOf {  // as in the header
   uint32_t calls, declined, why[8];
 };
-extern TallyOf g_tally[5];
+extern TallyOf g_tally[kTallies];
 void ReportTally(uint32_t which);
-TallyOf g_tally[5] = {};
+TallyOf g_tally[kTallies] = {};
 
 // At 4096 calls and at each doubling: a native that declines most of its calls shows in the first minute.
 void ReportTally(uint32_t which) {
-  static constexpr const char* kNames[5] = {"compressor (8392CDF8)", "filter 1 (83912230)", "filter 2 (83925248)",
-                                            "one channel's filter (8390B710)", "interpolation (8390C190)"};
+  static constexpr const char* kNames[kTallies] = {
+      "compressor (8392CDF8)", "filter 1 (83912230)", "filter 2 (83925248)", "one channel's filter (8390B710)",
+      "interpolation (8390C190)", "send (83927698)", "bus read (83928410)", "gain (83903B08)", "envelope (83911270)",
+      "level meter (83916C60)", "resampler's copy (8246BA20)", "other filters (83911CE8, 83911E48, 83912388)"};
   const TallyOf t = g_tally[which];
   if (which)
-    REXLOG_INFO("[hot] audio native {}: {} calls, {} left to the generated code ({:.1f} %)", kNames[which], t.calls, t.declined,
-                100.0 * t.declined / t.calls);
+    REXLOG_INFO("[hot] audio native {}: {} calls, {} left to the generated code ({:.1f} %), {} of them a filter with nothing to do",
+                kNames[which], t.calls, t.declined, 100.0 * t.declined / t.calls, t.why[0]);
   else
     REXLOG_INFO("[hot] audio native {}: {} calls, {} left to the generated code ({:.1f} %): off {}, state {}, not linked {}, channels {}, "
                 "overlap {}, side input {}, side overlap {}", kNames[which], t.calls, t.declined, 100.0 * t.declined / t.calls, t.why[0],
                 t.why[1], t.why[2], t.why[3], t.why[4], t.why[5], t.why[6]);
 }
 
-uint8_t g_on[3] = {};  // cpu/hot/wc14_audio_natives.h: kComp, kBiquad, kInterp
+uint8_t g_on[kCount] = {};  // cpu/hot/wc14_audio_natives.h: kComp, kBiquad, kInterp, kBus, kGain, kAhead
 
 // Several threads may come here at the first call: each stores the same value.
 bool Read(uint32_t which) {
-  static constexpr const char* kKeys[3] = {"wc14_hand_audio_comp", "wc14_hand_audio_biquad", "wc14_hand_audio_interp"};
+  static constexpr const char* kKeys[kCount] = {"wc14_hand_audio_comp", "wc14_hand_audio_biquad", "wc14_hand_audio_interp",
+                                                "wc14_hand_audio_bus",  "wc14_hand_audio_gain",   "wc14_hand_audio_ahead"};
   const bool on = which == 0   ? bool(REXCVAR_GET(wc14_hand_audio_comp))
                   : which == 1 ? bool(REXCVAR_GET(wc14_hand_audio_biquad))
-                               : bool(REXCVAR_GET(wc14_hand_audio_interp));
+                  : which == 2 ? bool(REXCVAR_GET(wc14_hand_audio_interp))
+                  : which == 3 ? bool(REXCVAR_GET(wc14_hand_audio_bus))
+                  : which == 4 ? bool(REXCVAR_GET(wc14_hand_audio_gain))
+                               : bool(REXCVAR_GET(wc14_hand_audio_ahead));
   if (g_on[which] == 0) REXLOG_INFO("[hot] audio native {}: {}", kKeys[which], on ? "ON" : "off");
   g_on[which] = on ? 2 : 1;
   return on;

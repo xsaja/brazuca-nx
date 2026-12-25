@@ -432,7 +432,6 @@ constexpr uint32_t kSteps = 0x8201DA04u;     // 20.0
   if (!Good(result, 8) || !Good(a, 12) || !Good(b, 4)) return kAddress;
   const uint32_t owner = U32(Raw(base, a) + 8), what = U32(Raw(base, b)) + place;
   if (!Good(owner, 4) || !Good(what, 16)) return kAddress;
-  if (*(Raw(base, result) + 4) == 0) return kNotReady;  // its first use sets it up
   const uint32_t from = U32(Raw(base, what)), to = U32(Raw(base, result)), kind = U32(Raw(base, what) + 8);
   const uint32_t sizes = owner - (U32(Raw(base, owner)) << 5);
   if (!Good(from, 32) || !Good(to, 32) || !Good(sizes, 50)) return kAddress;
@@ -441,7 +440,20 @@ constexpr uint32_t kSteps = 0x8201DA04u;     // 20.0
   const uint32_t in = from + skip_in, out = to + skip_out;
   if (skip_in == 0 || skip_out == 0 || n == 0 || ((in | out) & 15u)) return kAddress;
   if (!Good(in, 4 * n) || !Good(out, 4 * n)) return kAddress;
-  if (Meet(in, 4 * n, out, 4 * n) || Meet(out, 4 * n, what, 16) || Meet(out, 4 * n, kCurves21, 85 * 4)) return kOverlap;
+  // A result's first use (four of five calls, console run 58): the original fills the pose with 0.0 (sub_837BEEE0, as many as the pose's
+  // own shape has) and notes it. Of that fill only what lies behind this call's own numbers is left in the end.
+  const bool first = *(Raw(base, result) + 4) == 0;
+  uint32_t all = n;
+  if (first) {
+    const uint32_t shape = U32(Raw(base, to) + 20);
+    if (!Good(shape, 4)) return kNotReady;
+    const uint32_t own = shape - (U32(Raw(base, shape)) << 5);
+    if (!Good(own, 50) || skip_out < 32) return kNotReady;
+    all = U16(Raw(base, own) + 48);
+    if (all < n) all = n;
+    if (!Good(out, 4 * all) || Meet(out, 4 * all, result, 8)) return kNotReady;
+  }
+  if (Meet(in, 4 * n, out, 4 * all) || Meet(out, 4 * all, what, 16) || Meet(out, 4 * all, kCurves21, 85 * 4)) return kOverlap;
   const uint8_t *const p = Raw(base, in), *const w = Raw(base, what);
   uint8_t* const o = Raw(base, out);
   const uint8_t* const curve = Raw(base, kCurves21 + 84 * kind);
@@ -492,7 +504,12 @@ constexpr uint32_t kSteps = 0x8201DA04u;     // 20.0
     const float part = t - float(k);
     PutF32(o + 4 * i, curves::Fmadds(1.0f - part, F32(curve + 4 * k), F32(curve + 4 * k + 4) * part));
   }
-  ::banjo::hot::Card(base, out, 4 * n);
+  if (first) {
+    if (all > n) std::memset(o + 4 * n, 0, 4 * (all - n));
+    *(Raw(base, result) + 4) = 1;
+    ::banjo::hot::Card(base, result + 4, 1);
+  }
+  ::banjo::hot::Card(base, out, 4 * all);
   return kOk;
 }
 
