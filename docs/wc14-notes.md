@@ -1014,6 +1014,17 @@ players; the close-ups of the stands drop a lot. 25 captures.
   too small to be seen in one: lines of 10 s spread by more than that.
 - **So the match is slow because its steps are long.** 1 ms less a step is some +0.6 steps a second (same model). A step of 33.9 ms is 26.9 on a core and 7 waiting: that wait is the next thing to look at.
 
+### The 7 ms a step waits (2026-12-25, runs 57 and 62's logs and a model; nothing built)
+
+- **Measured in run 62:** 33.9 ms a step, 26.9 on a core. 2.55 ms are short sleeps of 0.11 ms (23 a step) in the game's wait for a job (sub_823FE2A0: it runs other jobs meanwhile, sub_823FDDF0, and with none left it
+  polls). The other ~4.5 is by subtraction: no core free, and the waits for locks. Run 57's samples: 5.6 % of the time in those sleeps, 1.2 % in a semaphore, 0.3 % in locks, 17.6 % ready without a core.
+- **The model** (out/t/sched62.py: sched57.py with run 62's times and the wait that helps) gives 27 to 32 sleeps, 98 to 134 yields (91 measured), steps of 33.4 to 34.1 ms, 48 to 56 % over 33 ms (46). It is some 1 step a second kind
+  (28.8 to 29.2 for 28.1) and splits the time otherwise: 29 to 30 ms on a core and 1 ready. So: differences, not values.
+- **Who has the core when the match is ready for it:** the frame thread half of the time or more, then the sound. Both must run.
+- **What could be done** (12 runs each, two calibrations, steps a second): waking the waiter when its job ends, no polling: +0.15 and +0.34 (+-0.17), the frames as they are. The match alone on core 0 with the frame thread on 1 and 2:
+  +0.08 and -0.12, nothing. The frame thread on core 2 and the sound on 1 and 2: +0.24 and +0.28, but the frames' p95 20.1 -> 21.7 and p99 21 -> 24 ms. 5 points less of jobs: +0.40 and +0.33.
+- **So most of the wait is not idle time to take back:** cores 0-2 are at ~280 of 300 in the model. The way to 30 is still less work.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
