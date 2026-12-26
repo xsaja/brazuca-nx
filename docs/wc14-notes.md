@@ -988,7 +988,7 @@ players; the close-ups of the stands drop a lot. 25 captures.
   none was lost. The 360 has the same hole by its code; there the worker is presumably always done in time. None of 61's changes is in it.
 - **Run 58's hang was very likely this one**, not the lost jobs of the section on it: the same three kinds of thread polled there, pool 1's worker (#9B0, the third of the pools' four) among them.
   The order fix of 59 stays: that hole is real, but nothing seen shows that it ever struck.
-- **The fix, not built** (src/wc14_replay_wait.cpp, key `wc14_replay_wait_help`, on by itself): who waits there for over 2 ms with the job still on the second list runs that one job itself, by the library's own
+- **The fix, in run 62 (built 2026-12-25, not played)** (src/wc14_replay_wait.cpp, key `wc14_replay_wait_help`, on by itself): who waits there for over 2 ms with the job still on the second list runs that one job itself, by the library's own
   way of running a job at once. `tools/tests/replay_wait_test.py`, with the game's generated library on the PC: in run 61's state the original waits for ever, and with the fix the wait ends, the
   job runs once and the others stay where they were; 618 rounds beside a second worker, 0 wrong. The log says when it had to help.
 
