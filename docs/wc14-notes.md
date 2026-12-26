@@ -992,15 +992,17 @@ players; the close-ups of the stands drop a lot. 25 captures.
   way of running a job at once. `tools/tests/replay_wait_test.py`, with the game's generated library on the PC: in run 61's state the original waits for ever, and with the fix the wait ends, the
   job runs once and the others stay where they were; 618 rounds beside a second worker, 0 wrong. The log says when it had to help.
 
-### Run 62 on the console (2026-12-25, 22:34 to 22:53, handheld, a minigame and a whole match; only renut_015.log, no rex_profile.log)
+### Run 62 on the console (2026-12-25, 22:34 to 22:53, handheld, a minigame and a whole match)
 
 - **No hang, and the fix had to act:** twice, at 22:36:06 and 22:36:07 in the minigame, on guest thread F80000E4, pool 1's one worker, the one that hung in 61. It is the only one that can run that job, so
   without the fix the session ends there.
 - **Match speed: 28.3 steps a second for 27.7 in run 60** by ms60.py's filter (85 and 98 lines). Lines of unbroken play only: 28.13 for 27.45, +0.68 (0.29 to 1.06 by resampling the lines; that leaves out how
   much two matches differ). Lines under 26 steps: 1 of 69 for 10 of 71; worst second of play 20.6 for 19.2. Draws a frame alike (447, 453). At the same core time a step the gain is 0.1 to 0.5. Less than the 29 to 29.5 expected.
-- **The front end's thread** was alone on core 3 for 740 s and on the four for 40. **The stereo mix** came on; the user hears the sound well; 0.06 gaps every 10 s, 0 blocks missing. What each of them saved
-  is not known without rex_profile.log.
+- **The front end's thread** was alone on core 3 for 740 s and on the four for 40. **The stereo mix** came on; the user hears the sound well; 0.06 gaps every 10 s, 0 blocks missing.
 - **The commentary:** 3 slow reads (101 ms at most), 60 stretches of over 6 s without a read (median 9 s; the longest, 48 s, before the match). Slow reads do not explain silences.
+- **With rex_profile.log (given later; out/t/thr62.py, the same lines of unbroken play, 71 and 69):** the sound thread 33.6 -> 31.3 points (the stereo mix: 2.3, not 3 to 5), and in the slowest quarter 36.3 -> 31.9: it
+  no longer grows in the dips. The front end's thread 10.4 -> 9.0; core 3's idle time 14.5 -> 9.6 (5.2 at least, never under 5), so some 5 points moved, not 7. The match costs the same: 5.5 points a step a second. Some 7 points
+  freed on cores 0-2, and the match took 3.7 of them: the rest was not turned into steps, which agrees with the next point. (The idle time of cores 0-2 is not in the log: this is by the threads' sums.)
 - **A step that ends late is never made up.** The game's update queue (sub_8292E9B8 puts in, sub_8292EF60 takes out) has room for one and gives the place back only when the step has ENDED: what is asked for
   meanwhile is lost, and a short step after a long one waits for its turn all the same. Steps of 32 to 34 ms on average give 28.8 a second where their length alone would allow 29.9 (runs 60 and 62 alike, 59
   28.2). Over run 62's match some 0.9 steps a second go this way: nearly half of the 1.9 missing. A model (out/t/carry62.py: each line's own mean and spread, one step owed at most) gives 29.0 for 28.1, 28.4 if each
