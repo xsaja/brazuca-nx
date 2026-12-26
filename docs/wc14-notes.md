@@ -966,7 +966,7 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **The user: moments where the commentators could have spoken and did not.** Not the stereo mix (off) and not lost blocks. Not explained: the slow reads' warnings (300) are spent before the kick-off. New lines
   "[io] commentary: N s without a read" and "a read took" (xboxkrnl_io.cpp) for the next run.
 
-### For run 61 (written 2026-12-25, not built)
+### For run 61 (built 2026-12-25, not played)
 
 - **The front end's thread really on core 3** (src/wc14_match_speed.cpp). In run 60 its mask was 0xF with core 3 preferred. Core 3's idle time went from 16.2 to 13.8 only, and the thread takes 10.4: if the system's part of
   the core stayed the same, some 7 points stayed on cores 0-2 (Katamari's draw thread had done the same). Now its mask is 0x8 during the match; after a second with core 3 under 2 % idle, 0xF for five
