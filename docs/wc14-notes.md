@@ -978,6 +978,20 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **Looked at and left:** sub_8328FE28 (3.0 points on the workers, 1,166 lines without a loop or a hot place: 1 to 1.5 points for a long native); MarkedDelta (3.4, the renderer's delta, frame thread: flat);
   the replay's thread (4.8) on core 3: no room left there; `banjo_deko3d_kick_submit` off (4.7 submissions a frame, some of core 3's time): the CPU reads the crowd's resolve, a later submission could make it wait.
 
+### Run 61 on the console (2026-12-25, 21:20 to 21:23): hung in a minigame, three minutes after the start
+
+- **What it was:** a penalty minigame with targets. No picture after frame 4386, the music went on, nothing computed. The watchdog's dumps (logs/rex/banjo_profiler.log; out/t/stall61.py names them)
+  are the same from 8 to 16 s. No match was played: nothing on the speed of 61, nor on the front end's thread or the stereo in a match (its log line says ON).
+- **The cause: the game waits for itself.** Job pool 1 has one worker (guest F80000E4). Its job of recording a replay frame (sub_825A1F80) first waits for the packing of the frame before
+  (sub_825A0210; job "ReplayDeltaCompress", 411CA700, number 3C8). That job was on the pool's second list, which a worker looks at only when the first is empty; the first had three jobs (two
+  "EATEXT-Encode", one "RendPlayer..."). The worker took the next frame's job first, and waited for one that only it could run. The frame thread and the match waited behind it. The jobs were all on their lists:
+  none was lost. The 360 has the same hole by its code; there the worker is presumably always done in time. None of 61's changes is in it.
+- **Run 58's hang was very likely this one**, not the lost jobs of the section on it: the same three kinds of thread polled there, pool 1's worker (#9B0, the third of the pools' four) among them.
+  The order fix of 59 stays: that hole is real, but nothing seen shows that it ever struck.
+- **The fix, not built** (src/wc14_replay_wait.cpp, key `wc14_replay_wait_help`, on by itself): who waits there for over 2 ms with the job still on the second list runs that one job itself, by the library's own
+  way of running a job at once. `tools/tests/replay_wait_test.py`, with the game's generated library on the PC: in run 61's state the original waits for ever, and with the fix the wait ends, the
+  job runs once and the others stay where they were; 618 rounds beside a second worker, 0 wrong. The log says when it had to help.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
