@@ -1041,6 +1041,23 @@ players; the close-ups of the stands drop a lot. 25 captures.
   the 8 calls `__imp__sub_823FD9B0(ctx, base)` / `__imp__sub_8235A278(ctx, base)` made `sub_...` in place (`REX_EXTERN` added on line 29 of hot/n_823FDEF0.h; no line moved). Not `direct_calls.py --redo` on a finished tree: it would
   rewrite 86 files. `tools/hooks_bypassed.py` lists the calls that go past a REX_HOOK_RAW; none may be left. New toml keys go before the first `[input_...]` section, or they are read as that section's.
 
+### Run 63 on the console (2026-12-26, 10:27 to 10:49, handheld, stock clocks, a minigame and a whole match): no faster
+
+No hang; the user: sound and players right, the slow stretches still there. Unbroken play: **27.2 steps a second (62: 28.1)**, with a heavier match (512 draws a frame against 447), so neither a gain nor a loss is shown.
+- **What each change did:** the native of sub_8328FE28 took 90 % of 4.2 M calls a worker; the workers' jobs 28.3 -> 26.6 ms a step. `wc14_job_wake`: 82 % of the sleeps ended by a job. `wc14_late_step`: under 128 late ticks in the whole match, so the
+  steps are not lost there (the estimate of +0.1 to +0.3 was wrong).
+- **Main XThread is the limit:** 35.7 ms a step x 27.2 = 97 % of the time inside a step; 28.1 ms of it on a core, 7.7 waiting. Cores 0-2 are used at ~275 of 300: not full.
+- **What the speed goes with** (214 ten-second stretches of runs 60, 62 and 63, each run's mean off; out/t/reg63.py): Main's own ms on a core, r -0.84, -0.66 steps a second for each ms with the rest held; the workers' jobs -0.02 a ms, the picture
+  (frame + render thread) 0.01 a point; draws, GPU and fps alone: r -0.23, -0.04, -0.10. A correlation inside the runs' own range. The natives of 57 to 63 were mostly on the workers.
+- **What Main does** (run 57's samples, by address and the names of the code around): the players' decisions and actions 44 %, animation (ANT) 30 %, team marking 6, effectors 5, the rest spread; no collision block stands out. Three quarters of it is code that no
+  worker ever runs.
+- **52 % of Main's samples are in functions without a localized copy** (workers 29, frame 28): the bulk list (425) is of 2026-12-19, never remade with the TU1 profiles; 597 functions of 40 instructions or more, 41 % of Main. But a copy is only worth 0 to 6 % of
+  their cycles (llvm-mca, 30 functions alone, without profile or LTO; loads and stores -22 %; out/t/gain.py): 0.3 to 0.7 ms a step. To go with a new PGO session, which copies need anyway.
+- **Core 3:** ours ~38 to 46 points, idle 8, and **50 to 55 of something else** (Horizon, its driver work for us, and the console's sysmodules; 40 in the menus; tools/wc14_core3_share.py). Reverse-NX is seen in the log. What is normal without sysmodules: not known.
+- **The model set to run 63** (out/t/sched63.py, opt63b.py, 12 runs, two calibrations; it has been optimistic before): the sound thread off cores 0-2 **+1.9 to +2.2** steps a second, +1.5 to +1.7 with the front end back on 0-2; Main 2 ms less +0.65, 4 ms less +1.4; 50 images a second +1.0,
+  45 +1.4; Main's serial work split among the workers 0; the workers' priority raised while Main waits 0 to +0.2.
+- **So, next:** room on core 3 for the sound thread (30 points): first what the sysmodules take (a minute in the menu without them, no build), then the XMA decoder (16).
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
