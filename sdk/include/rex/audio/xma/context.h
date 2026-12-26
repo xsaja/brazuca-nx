@@ -475,7 +475,7 @@ class XmaContext {
   struct XmoState;
   XmoState* xmo_ = nullptr;
   int DecodeXmoFrame(const uint8_t* packet, uint32_t frame_offset, bool stereo);
-
+  bool DecodeOnce(bool stereo, uint8_t* out);  // wc14-nx (2026-12-26): audio_xma_direct_decode
 };
 
 }  // namespace rex::audio

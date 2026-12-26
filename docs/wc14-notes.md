@@ -1056,7 +1056,23 @@ No hang; the user: sound and players right, the slow stretches still there. Unbr
 - **Core 3:** ours ~38 to 46 points, idle 8, and **50 to 55 of something else** (Horizon, its driver work for us, and the console's sysmodules; 40 in the menus; tools/wc14_core3_share.py). Reverse-NX is seen in the log. What is normal without sysmodules: not known.
 - **The model set to run 63** (out/t/sched63.py, opt63b.py, 12 runs, two calibrations; it has been optimistic before): the sound thread off cores 0-2 **+1.9 to +2.2** steps a second, +1.5 to +1.7 with the front end back on 0-2; Main 2 ms less +0.65, 4 ms less +1.4; 50 images a second +1.0,
   45 +1.4; Main's serial work split among the workers 0; the workers' priority raised while Main waits 0 to +0.2.
-- **So, next:** room on core 3 for the sound thread (30 points): first what the sysmodules take (a minute in the menu without them, no build), then the XMA decoder (16).
+- **So, next:** room on core 3 for part of the sound thread (30 points). Not by taking the console's sysmodules out (the user: other people's consoles have to run it too); most of that half is Horizon's anyway: banjo-nx's notes have it at ~42 % on another console.
+  The user's order: the XMA decoder lighter first; core 3 with care, it is the system's; the game shares the work out by itself, moment by moment; then a new PGO.
+
+### For run 64: a lighter sound decoder, and part of the sound to core 3 by itself (2026-12-26, written, not built)
+
+- **What the decoder does with its 16.6 points** (run 57's samples): decode_frame 35 % and its transforms 18; about a quarter is what FFmpeg's calls do around each frame of 512 samples (a buffer from the pool, malloc and its locks, the side data).
+- **Frames that repeat** (`banjo_xma_frame_cache`, the base's, off until now; on, 256 MB): a whole match on the PC, 13 minutes, every frame checked against a codec of its own (`_chain_verify`): **77 % answered (62 % in the first two minutes, 73 to 90 % after), 0 of
+  ~600,000 different**. The crowd's loops. It is full after 6 minutes and drops the oldest. The console's heap keeps 778 to 827 MB free in runs 57 to 63; short of memory, the governor of the base halves it by itself.
+- **The rest without the calls** (`audio_xma_direct_decode`, on): `avpriv_xmaframes_decode_direct`, at the end of wmaprodec.c (no line moved), writes into the context's own planes. tools/tests/xma_direct_test.sh, 13,079 frames of a real match (tools/wc14_xma_grab.py reads
+  them from the PC's running game), the two ways apart and mixed, one frame in 23 damaged: 0 different, the same refusals. 8 to 15 % less on the PC; on the Switch, a guess: 20 to 25.
+- Together, estimated and not measured there: 16.6 -> 6 to 8 points.
+- **The balance** (`wc14_core_balance`, app/src/wc14_core_balance.cpp; the rule alone in wc14_core_balance_rule.h, tools/tests/core_balance_test.cpp): sub_83930700, a block of the sound (190 a second, 1.6 ms, on a thread that does nothing else), asks before each block. Up to 8
+  of 16 blocks go to core 3, one part more every quarter of a second while over 6 % (and a bit) of it is idle; under 6 %, back at once by what is missing; a block there 20 ms late, or a gap in the sound within a second of one 8 ms late: all back for 5 s, then 10, 20...
+  It never asks what the rest of core 3 is. Only while the match is worked out. There the thread may still run on 0 to 2 if one is idle.
+- `wc14_core_balance_ab_s = 60` in out/t/wc14_prueba64.toml: a minute with it, a minute without, each half's steps a second, frames and gaps in the log ("core BALANCE, all" / "without the balance, all"); "[wc14] core balance:" has core 3's idle time and how much went there.
+- **The model** (out/t/opt63b.py, 12 runs, two calibrations): 12 % of the sound on core 3 +0.6 to +0.7 steps a second, 32 % +1.2 to +1.4, 50 % +1.6 to +1.9. It was too optimistic for 63. (`snd` there is ms a block, 1.67 of it now, not a share: a first reading that 20 % was enough was wrong.)
+  Keeping the sound off the match thread's core without core 3: 0.
 
 ## The black stands: the crowd is a resolve the CPU reads
 

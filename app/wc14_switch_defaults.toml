@@ -227,7 +227,10 @@ banjo_deko3d_provisional_count = true
 banjo_renut_diag_terrain = false
 renut_shadow_resolution = "1x"
 renut_ambient_occlusion = "Half"
-banjo_xma_frame_cache = false
+# wc14-nx (2026-12-26, docs/wc14-notes.md): on. A whole match on the PC: 77 % of the XMA frames had been decoded before, none different;
+# the console keeps some 780 MB of its heap free in a match.
+banjo_xma_frame_cache = true
+banjo_xma_frame_cache_mb = 256
 # wc14-nx (2026-12-13, the user's request): the game menu on L3 + R3 (both sticks pressed together).
 input_menu_combo = "LSTICK+RSTICK"
 # wc14-nx (2026-12-13, the missing crowd): the crowd cards are instanced (4-vertex card, the vertex shader takes

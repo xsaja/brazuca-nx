@@ -1198,11 +1198,11 @@ bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
       codec_open_failed_ = true;  // (ProcessFrame: error_status 4, as PrepareDecoder's failure was)
       return false;
     }
-    if (!DecodePacket(av_context_, av_packet_, av_frame_)) return false;
-    ConvertFrame(reinterpret_cast<const uint8_t**>(&av_frame_->data), stereo, raw_frame_.data());
-    // pgr3-nx (2026-12-02): released as soon as its samples are copied (DecodePacket says why).
-    av_frame_unref(av_frame_);
-    return true;
+    // wc14-nx (2026-12-26): DecodeOnce, at the end of the file: straight into its own planes (audio_xma_direct_decode), or
+    // DecodePacket, ConvertFrame and
+    // pgr3-nx (2026-12-02): av_frame_unref as soon as its samples are copied (DecodePacket says why).
+    // (These lines keep their number: the PGO profile goes by them.)
+    return DecodeOnce(stereo, raw_frame_.data());
   };
   if (!on) return decode();
   // banjo_xma_frame_cache_chain_verify: the second codec, opened when the first one is (the same fresh chain), decodes
@@ -1286,8 +1286,8 @@ bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
     // depends on it alone, above): the context's copy of its packet, output discarded.
     av_packet_->data = cache_prev_packet_.data();
     av_packet_->size = int(cache_prev_size_);
-    const bool ok = OpenCodec() && DecodePacket(av_context_, av_packet_, av_frame_);
-    av_frame_unref(av_frame_);  // pgr3-nx (2026-12-02): its output is discarded (DecodePacket)
+    const bool ok = OpenCodec() && DecodeOnce(stereo, nullptr);
+    // (pgr3-nx, 2026-12-02: its output is discarded, the frame released: DecodeOnce)
     av_packet_->data = data;
     av_packet_->size = size;
     cache_behind_ = false;
@@ -2585,6 +2585,44 @@ void XmaContext::ConvertFrame(const uint8_t** samples, bool is_two_channel,
     }
   }
 #endif
+}
+
+// wc14-nx (2026-12-26, docs/wc14-notes.md): av_packet_ decoded once by the context's own codec, into `out` as the game takes it
+// (nullptr: only the codec's state moves on). audio_xma_direct_decode: FFmpeg's frame decoder writes the samples straight into
+// planes of ours; a quarter of the XMA Decoder thread's samples in run 57 were what avcodec_send_packet and avcodec_receive_frame
+// do around a frame of 512 samples (a buffer from the pool, its locks, the side data). The same samples and the same refusals, bit
+// for bit: tools/tests/xma_direct_test.cpp, with real frames. The two ways may be mixed in one codec.
+}  // namespace rex::audio
+
+extern "C" int avpriv_xmaframes_decode_direct(AVCodecContext* avctx, const uint8_t* data, int size, uint8_t** planes);
+REXCVAR_DEFINE_BOOL(audio_xma_direct_decode, true, "Audio",
+                    "XMA: a frame is decoded straight into the context's samples, without FFmpeg's packet and frame queues around it "
+                    "(the same samples)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace rex::audio {
+
+bool XmaContext::DecodeOnce(bool stereo, uint8_t* out) {
+  static const bool direct = REXCVAR_GET(audio_xma_direct_decode);
+  if (direct) {
+    alignas(64) float samples[2][kSamplesPerFrame];
+    uint8_t* planes[2] = {reinterpret_cast<uint8_t*>(samples[0]), reinterpret_cast<uint8_t*>(samples[1])};
+    const int ret = av_context_->channels <= 2
+                        ? avpriv_xmaframes_decode_direct(av_context_, av_packet_->data, av_packet_->size, planes)
+                        : AVERROR(ENOSYS);
+    if (ret > 0) {
+      if (out) ConvertFrame(const_cast<const uint8_t**>(planes), stereo, out);
+      return true;
+    }
+    if (ret != AVERROR(ENOSYS)) {
+      if (ret < 0) REXAPU_ERROR("XmaContext {}: Error decoding a frame directly ({})", id(), ret);
+      return false;
+    }
+  }
+  const bool ok = DecodePacket(av_context_, av_packet_, av_frame_);
+  if (ok && out) ConvertFrame(reinterpret_cast<const uint8_t**>(&av_frame_->data), stereo, out);
+  if (ok || !out) av_frame_unref(av_frame_);
+  return ok;
 }
 
 }  // namespace rex::audio

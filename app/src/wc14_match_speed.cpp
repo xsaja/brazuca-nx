@@ -49,6 +49,11 @@ REXCVAR_DEFINE_INT32(wc14_front_end_core3_ab_s, 0, "wc14-nx/Pacing",
                      "wc14_match_priority stays on). 0: always on")
     .range(0, 600)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(wc14_core_balance_ab_s, 0, "wc14-nx/Pacing",
+                     "wc14_core_balance on and off in turns of this many seconds of play, each half measured (a test; "
+                     "wc14_match_priority stays on). 0: always on")
+    .range(0, 600)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 #if defined(__SWITCH__)
 #include <switch.h>
@@ -108,6 +113,9 @@ struct State {
 };
 State g;
 std::atomic<uint32_t> g_raised{0};  // the main thread's handle while it is raised
+
+std::atomic<uint64_t> g_busy_until{0};     // ns; wc14_core_balance.cpp
+std::atomic<bool> g_balance_turn{true};
 
 std::atomic<uint64_t> g_at{0};  // when these were set, ns
 std::atomic<float> g_steps{0.0f}, g_step_ms{0.0f}, g_core_ms{0.0f};
@@ -177,7 +185,8 @@ void Raise([[maybe_unused]] bool on) {
 
 std::atomic<uint32_t> g_front_end{0};  // its handle; 0: not started
 
-bool FrontEndTurns() { return REXCVAR_GET(wc14_front_end_core3) && REXCVAR_GET(wc14_front_end_core3_ab_s) > 0; }
+bool BalanceTurns() { return REXCVAR_GET(wc14_core_balance_ab_s) > 0; }
+bool FrontEndTurns() { return !BalanceTurns() && REXCVAR_GET(wc14_front_end_core3) && REXCVAR_GET(wc14_front_end_core3_ab_s) > 0; }
 
 // Every second of the match, from its thread. heavy: the match is being played (a step of a cutscene or a menu is under 15 ms on a
 // core, one of play over 20) and the cores are full.
@@ -227,11 +236,30 @@ void Line(const char* what, const Half& h) {
               100.0 * double(h.over33) / frames, double(h.gaps) * 10.0 / s, h.missing);
 }
 
+// What this session compares, in turns: one thing at a time.
+struct Test {
+  const char *on, *off, *all_on, *all_off;  // the log's words
+  int32_t turn_s;
+};
+enum { kOfPriority, kOfFrontEnd, kOfBalance };
+const Test& Tested() {
+  static const Test test[] = {
+      {"match thread priority, this turn RAISED", "match thread priority, this turn as before", "match thread priority, all RAISED",
+       "match thread priority, all as before", REXCVAR_GET(wc14_match_priority_ab_s)},
+      {"front end on CORE 3, this turn", "front end as before, this turn", "front end on CORE 3, all", "front end as before, all",
+       REXCVAR_GET(wc14_front_end_core3_ab_s)},
+      {"core BALANCE, this turn", "without the balance, this turn", "core BALANCE, all", "without the balance, all",
+       REXCVAR_GET(wc14_core_balance_ab_s)}};
+  static const Test& which = test[BalanceTurns() ? kOfBalance : FrontEndTurns() ? kOfFrontEnd : kOfPriority];
+  return which;
+}
+
 // At a step's start. counted: from the previous one's start, if the match was being played in it; else 0.
 void Priority(uint64_t now, uint64_t counted) {
   if (!Wanted()) return;
-  static const bool front_end = FrontEndTurns();
-  static const uint64_t turn = uint64_t(front_end ? REXCVAR_GET(wc14_front_end_core3_ab_s) : REXCVAR_GET(wc14_match_priority_ab_s)) * kSecond;
+  static const Test& test = Tested();
+  static const bool other = BalanceTurns() || FrontEndTurns();  // the priority is not what is tested
+  static const uint64_t turn = uint64_t(test.turn_s) * kSecond;
   Counters c;
   c.frames = Wc14FramesSoFar();
 #if defined(__SWITCH__)
@@ -253,11 +281,7 @@ void Priority(uint64_t now, uint64_t counted) {
     g.on = true;
     g.settle = now + kSecond;
   } else if (g.now.play.ns >= (turn ? turn : 60 * kSecond)) {
-    if (front_end) {
-      Line(g.on ? "front end on CORE 3, this turn" : "front end as before, this turn", g.now);
-    } else {
-      Line(g.on ? "match thread priority, this turn RAISED" : "match thread priority, this turn as before", g.now);
-    }
+    Line(g.on ? test.on : test.off, g.now);
     g.half[g.on].Add(g.now);
     g.now = {};
     if (turn) {
@@ -265,11 +289,12 @@ void Priority(uint64_t now, uint64_t counted) {
       g.settle = now + kSecond;
     }
     if (++g.turns % 2 || !turn) {
-      Line(front_end ? "front end on CORE 3, all" : "match thread priority, all RAISED", g.half[1]);
-      Line(front_end ? "front end as before, all" : "match thread priority, all as before", g.half[0]);
+      Line(test.all_on, g.half[1]);
+      Line(test.all_off, g.half[0]);
     }
   }
-  Raise(g.on || front_end);
+  g_balance_turn.store(g.on || !BalanceTurns(), std::memory_order_relaxed);
+  Raise(g.on || other);
 }
 
 // ---- the speed
@@ -292,7 +317,9 @@ void Count(uint64_t now, uint32_t clock) {
     g_step_ms.store(float(g.second.StepMs()), std::memory_order_relaxed);
     g_core_ms.store(float(g.second.CoreMs()), std::memory_order_relaxed);
     g_at.store(now, std::memory_order_relaxed);
-    FrontEnd(g.second_played && g.second.CoreMs() > 17.0 && (g.on || !FrontEndTurns()));
+    const bool heavy = g.second_played && g.second.CoreMs() > 17.0;
+    g_busy_until.store(heavy ? now + kSecond * 3 / 2 : 0, std::memory_order_relaxed);
+    FrontEnd(heavy && (g.on || !FrontEndTurns()));
     if (g.second_played) g.slowest = g.slowest > 0.0 ? std::min(g.slowest, g.second.Rate()) : g.second.Rate();
     g.second = {};
     g.second_played = true;
@@ -344,6 +371,8 @@ bool Wc14MatchSpeed(Wc14MatchSpeedNow& out) {
   out.raised = g_raised.load(std::memory_order_relaxed) != 0;
   return true;
 }
+
+bool Wc14MatchBusy() { return g_balance_turn.load(std::memory_order_relaxed) && NowNs() < g_busy_until.load(std::memory_order_relaxed); }
 
 extern "C" bool Wc14MatchPriorityOn() {
 #if defined(__SWITCH__)

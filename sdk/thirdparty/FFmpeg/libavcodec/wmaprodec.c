@@ -2210,3 +2210,38 @@ AVCodec ff_xmaframes_decoder = {
     .sample_fmts    = (const enum AVSampleFormat[]) { AV_SAMPLE_FMT_FLTP,
                                                       AV_SAMPLE_FMT_NONE },
 };
+
+/* wc14-nx (2026-12-26; docs/wc14-notes.md): one XMA frame decoded straight into the caller's planes (samples_per_frame floats a
+ * channel). The same decode as xmaframes_decode_packet's, without what avcodec_send_packet and avcodec_receive_frame do around it
+ * for every frame of 512 samples: a reference to the packet, the bitstream filter's queue, a buffer from the pool with its locks,
+ * the side data. At the end of the file: the functions above keep their lines (the PGO profile goes by them).
+ * 1: decoded; 0: no samples (as AVERROR(EAGAIN) from the calls); AVERROR(ENOSYS): not a frame for this way, nothing was read;
+ * another negative: the packet's error. */
+int avpriv_xmaframes_decode_direct(AVCodecContext *avctx, const uint8_t *data, int size, uint8_t **planes);
+int avpriv_xmaframes_decode_direct(AVCodecContext *avctx, const uint8_t *data, int size, uint8_t **planes)
+{
+    WMAProDecodeCtx *s = avctx->priv_data;
+    GetBitContext *gb = &s->gb;
+    AVFrame frame;
+    int got_frame = 0, xma_frame_len, padding_start, padding_end;
+
+    if (avctx->codec_id != AV_CODEC_ID_XMAFRAMES || s->skip_frame)
+        return AVERROR(ENOSYS); /* (decode_frame would release the frame) */
+    if (size < 3)
+        return AVERROR_INVALIDDATA;
+
+    s->buf_bit_size = size << 3;
+    init_get_bits(gb, data, s->buf_bit_size);
+    padding_start = get_bits(gb, 3);
+    padding_end   = get_bits(gb, 3);
+    skip_bits(gb, 2);
+    skip_bits(gb, padding_start);
+    xma_frame_len = show_bits(gb, s->log2_frame_size);
+    if (s->buf_bit_size != 8 + padding_start + xma_frame_len + padding_end)
+        return AVERROR_INVALIDDATA;
+    save_bits(s, gb, xma_frame_len, 0);
+
+    frame.extended_data = planes; /* all that decode_frame reads of it */
+    decode_frame(s, &frame, &got_frame);
+    return got_frame;
+}
