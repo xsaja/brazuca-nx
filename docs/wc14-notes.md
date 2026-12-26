@@ -1063,7 +1063,8 @@ No hang; the user: sound and players right, the slow stretches still there. Unbr
 
 - **What the decoder does with its 16.6 points** (run 57's samples): decode_frame 35 % and its transforms 18; about a quarter is what FFmpeg's calls do around each frame of 512 samples (a buffer from the pool, malloc and its locks, the side data).
 - **Frames that repeat** (`banjo_xma_frame_cache`, the base's, off until now; on, 256 MB): a whole match on the PC, 13 minutes, every frame checked against a codec of its own (`_chain_verify`): **77 % answered (62 % in the first two minutes, 73 to 90 % after), 0 of
-  ~600,000 different**. The crowd's loops. It is full after 6 minutes and drops the oldest. The console's heap keeps 778 to 827 MB free in runs 57 to 63; short of memory, the governor of the base halves it by itself.
+  568,320 different**. The crowd's loops. It is full after 6 minutes and drops the oldest. The console's heap keeps 778 to 827 MB free in runs 57 to 63; short of memory, the governor of the base halves it by itself.
+  With 128 MB (another match of the PC, 9 minutes, its answers not checked: `_chain_verify` was off): 75 % answered, 67 % in the minutes after it fills, 80 to 92 % later. So half of it costs little.
 - **The rest without the calls** (`audio_xma_direct_decode`, on): `avpriv_xmaframes_decode_direct`, at the end of wmaprodec.c (no line moved), writes into the context's own planes. tools/tests/xma_direct_test.sh, 13,079 frames of a real match (tools/wc14_xma_grab.py reads
   them from the PC's running game), the two ways apart and mixed, one frame in 23 damaged: 0 different, the same refusals. 8 to 15 % less on the PC; on the Switch, a guess: 20 to 25.
 - Together, estimated and not measured there: 16.6 -> 6 to 8 points.
