@@ -1059,7 +1059,7 @@ No hang; the user: sound and players right, the slow stretches still there. Unbr
 - **So, next:** room on core 3 for part of the sound thread (30 points). Not by taking the console's sysmodules out (the user: other people's consoles have to run it too); most of that half is Horizon's anyway: banjo-nx's notes have it at ~42 % on another console.
   The user's order: the XMA decoder lighter first; core 3 with care, it is the system's; the game shares the work out by itself, moment by moment; then a new PGO.
 
-### For run 64: a lighter sound decoder, and part of the sound to core 3 by itself (2026-12-26, written, not built)
+### For run 64: a lighter sound decoder, and part of the sound to core 3 by itself (2026-12-26, built the same day, not played)
 
 - **What the decoder does with its 16.6 points** (run 57's samples): decode_frame 35 % and its transforms 18; about a quarter is what FFmpeg's calls do around each frame of 512 samples (a buffer from the pool, malloc and its locks, the side data).
 - **Frames that repeat** (`banjo_xma_frame_cache`, the base's, off until now; on, 256 MB): a whole match on the PC, 13 minutes, every frame checked against a codec of its own (`_chain_verify`): **77 % answered (62 % in the first two minutes, 73 to 90 % after), 0 of
