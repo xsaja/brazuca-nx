@@ -992,6 +992,20 @@ players; the close-ups of the stands drop a lot. 25 captures.
   way of running a job at once. `tools/tests/replay_wait_test.py`, with the game's generated library on the PC: in run 61's state the original waits for ever, and with the fix the wait ends, the
   job runs once and the others stay where they were; 618 rounds beside a second worker, 0 wrong. The log says when it had to help.
 
+### Run 62 on the console (2026-12-25, 22:34 to 22:53, handheld, a minigame and a whole match; only renut_015.log, no rex_profile.log)
+
+- **No hang, and the fix had to act:** twice, at 22:36:06 and 22:36:07 in the minigame, on guest thread F80000E4, pool 1's one worker, the one that hung in 61. It is the only one that can run that job, so
+  without the fix the session ends there.
+- **Match speed: 28.3 steps a second for 27.7 in run 60** by ms60.py's filter (85 and 98 lines). Lines of unbroken play only: 28.13 for 27.45, +0.68 (0.29 to 1.06 by resampling the lines; that leaves out how
+  much two matches differ). Lines under 26 steps: 1 of 69 for 10 of 71; worst second of play 20.6 for 19.2. Draws a frame alike (447, 453). At the same core time a step the gain is 0.1 to 0.5. Less than the 29 to 29.5 expected.
+- **The front end's thread** was alone on core 3 for 740 s and on the four for 40. **The stereo mix** came on; the user hears the sound well; 0.06 gaps every 10 s, 0 blocks missing. What each of them saved
+  is not known without rex_profile.log.
+- **The commentary:** 3 slow reads (101 ms at most), 60 stretches of over 6 s without a read (median 9 s; the longest, 48 s, before the match). Slow reads do not explain silences.
+- **A step that ends late is never made up.** The game's update queue (sub_8292E9B8 puts in, sub_8292EF60 takes out) has room for one and gives the place back only when the step has ENDED: what is asked for
+  meanwhile is lost, and a short step after a long one waits for its turn all the same. Steps of 32 to 34 ms on average give 28.8 a second where their length alone would allow 29.9 (runs 60 and 62 alike, 59
+  28.2). Over run 62's match some 0.9 steps a second go this way: nearly half of the 1.9 missing. A model (out/t/carry62.py: each line's own mean and spread, one step owed at most) gives 29.0 for 28.1, 28.4 if each
+  step then takes 1 ms more, and 27.7, worse than now, with 2 ms more. Not done: who sends "Gameplay::Update" was not found yet (the input thread, sub_8235E618, ticks on a fixed grid by sub_8235A278).
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
