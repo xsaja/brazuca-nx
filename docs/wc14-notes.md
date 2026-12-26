@@ -1115,6 +1115,14 @@ The user: better, the slow moments could be counted; sound good. Slow at a corne
 - **The PC reset at 16:27** (blue screen 0x154; Windows logs corrected ECC errors by the thousand): 4 of 116 objects were all zeros, two of them "done" for ninja. Deleted and built again. After a reset look for
   objects with whole 4 KB blocks of zeros before going on.
 
+- **Session 65 played (2026-12-26, handheld, 52 minutes, one whole match, no error, no hang):** 45 minutes of play at 18.2 steps a second (instrumented). One stream of 16.5 MB, merged into pgo-inplace (862 files; the
+  profile of session 50 is pgo-inplace-50). Copied over FTP the file's time is 4 hours behind the console's log: the copy in out/pgo65 has it put right for `--gen-build`. Run the tools with `py -3`: plain `py`
+  follows their `#!/usr/bin/env python3` to MSYS2's Python, which wrote /s/Proyectos/... into source_root.sha256 (CMake would have refused the profile; written again).
+  textures.cpp, draw.cpp, queued.cpp, render_thread.cpp, wc14_match_speed.cpp: 0 functions without their profile. 99 of 907 copies never entered (pgo_cold_copies.py).
+- **`banjo_late_input = false` confirmed:** in the windows with the GPU over 30 ms a frame (stands, close-ups) the match kept 28.7 steps a second (20 windows, the worst GPU ones 28.8 to 29.5); in run 64 25.0 (11 windows,
+  down to 9.9 and 11.2). On this slow build.
+- **For the definitive build (66):** out/t/wc14_prueba66.toml = 64b's keys and `banjo_deko3d_command_stage_priority = 43`. The user's go comes first.
+
 ### PES18-NX read for what serves here (2026-12-26)
 
 github.com/JohnJames29/PES18-NX (v0.98.0, 5744b694, GPL-3.0; the same base as this port; the user's friend pointed at it). Its docs: pes18-smooth60-ledger.md,
