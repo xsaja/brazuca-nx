@@ -261,7 +261,12 @@ REXCVAR_DEFINE_BOOL(switch_yield_wake_on_progress, false, "Kernel",
 namespace {
 std::atomic<uint32_t> g_rex_progress{0};
 std::atomic<uint32_t> g_rex_progress_sleepers{0};
+std::atomic<uint64_t> g_rex_progress_woken{0}, g_rex_progress_late{0};  // wc14-nx: how those sleeps ended
 }  // namespace
+extern "C" void RexProgressCounts(uint64_t* woken, uint64_t* late) {
+  *woken = g_rex_progress_woken.load(std::memory_order_relaxed);
+  *late = g_rex_progress_late.load(std::memory_order_relaxed);
+}
 extern "C" void RexProgressBump() {
   g_rex_progress.fetch_add(1, std::memory_order_release);
 #if defined(__SWITCH__)
@@ -439,7 +444,8 @@ void MaybeYield() {
         const uint32_t now_progress = g_rex_progress.load(std::memory_order_acquire);
         if (now_progress == seen) {
           g_rex_progress_sleepers.fetch_add(1, std::memory_order_seq_cst);
-          RexSwitchWaitIfEqual(reinterpret_cast<volatile uint32_t*>(&g_rex_progress), seen, int64_t(rest_us) * 1000);
+          const bool woken = RexSwitchWaitIfEqual(reinterpret_cast<volatile uint32_t*>(&g_rex_progress), seen, int64_t(rest_us) * 1000);
+          (woken ? g_rex_progress_woken : g_rex_progress_late).fetch_add(1, std::memory_order_relaxed);
           g_rex_progress_sleepers.fetch_sub(1, std::memory_order_relaxed);
         } else {
           sched_yield();

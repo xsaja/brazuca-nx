@@ -1024,6 +1024,9 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **What could be done** (12 runs each, two calibrations, steps a second): waking the waiter when its job ends, no polling: +0.15 and +0.34 (+-0.17), the frames as they are. The match alone on core 0 with the frame thread on 1 and 2:
   +0.08 and -0.12, nothing. The frame thread on core 2 and the sound on 1 and 2: +0.24 and +0.28, but the frames' p95 20.1 -> 21.7 and p99 21 -> 24 ms. 5 points less of jobs: +0.40 and +0.33.
 - **So most of the wait is not idle time to take back:** cores 0-2 are at ~280 of 300 in the model. The way to 30 is still less work.
+- **Written, off, in no build yet: `wc14_job_wake`** (app/src/wc14_job_wake.cpp): each job's end calls the SDK's RexProgressBump, which wakes the yields asleep on it. Needs `switch_yield_wake_on_progress = true` too. The 100 us stay
+  as the sleep's limit. tools/tests/job_wake_test.py (the generated wait and job end, the SDK's own code): 9,399 waits, all after their job, 15 us after it on average. The gain, modelled as written (24 runs each): +0.06 and +0.13
+  (+-0.18) steps a second, less than the +0.15 and +0.34 above (12 runs, ideal wake). It is for riding along, not for a test of its own. The log says "job wakes: ... ended by a job, ... by their time".
 
 ## The black stands: the crowd is a resolve the CPU reads
 
