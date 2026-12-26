@@ -1108,6 +1108,12 @@ The user: better, the slow moments could be counted; sound good. Slow at a corne
 - **The PC match (guard65b, the first tree, hand natives off, 900 s):** 782 of the 907 copies reached, 190 million calls compared, 4 differences, all in old copies: 83611810, 8361C238 and 82FC9D58 (the sign of a
   NaN: the PC's), 82FF6B78 (v0 in the guard's logged form only; the real form was equal). No new copy differed.
 - **Memory:** a hot shard takes 2.4 GB and more in cc1plus: two at a time (out/t/build65.sh), the rest at six. Six of them and a PC match left 0.6 GB free.
+- **The PC match on the final tree (guard65d, 900 s, nothing else running):** 795 of 907 copies reached, 233 million calls compared, 6 differences. Five are the sign of a NaN in memory: 83611810, 8361C238,
+  82FC9D58, 83A54750 and one new copy, 831B1150. The sixth, 82954750, is a count at 83CC24F0 that several of the game's workers add 1 to without a lock: another thread's additions between the two passes
+  (1 in guard65c, 2 here; the copy's code is build 64's).
+- **The training build:** 4f6deacd, app/out/switch-pgogen/renut_sesion65.elf / .nro (192 MB, sha256 1b3b896a). fixed_ctx_check names Wc14AudioFilterCall, as it does in build 64: game code calls it.
+- **The PC reset at 16:27** (blue screen 0x154; Windows logs corrected ECC errors by the thousand): 4 of 116 objects were all zeros, two of them "done" for ninja. Deleted and built again. After a reset look for
+  objects with whole 4 KB blocks of zeros before going on.
 
 ### PES18-NX read for what serves here (2026-12-26)
 
