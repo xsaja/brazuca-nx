@@ -1123,6 +1123,12 @@ The user: better, the slow moments could be counted; sound good. Slow at a corne
   down to 9.9 and 11.2). On this slow build.
 - **For the definitive build (66):** out/t/wc14_prueba66.toml = 64b's keys and `banjo_deko3d_command_stage_priority = 43`. The user's go comes first.
 
+- **Build 66, the definitive one (2026-12-26, not played yet):** everything built again with session 65's profile (out/t/build66.sh, 45 minutes: hot shards two at a time, the rest at four). app/out/switch-pgo-use/renut_prueba66.nro /
+  .elf, 145,508,549 bytes, sha256 eeac2853; stamp 4f6deacd (only these notes changed since). The profile fits: 0 functions lost in the 12 hot shards, banjo_hot_guest, renut_recomp.76, threading_posix and xma_context
+  (out/t/prof65.py). 907 of 907 copies in the program; every key of the toml is known to it.
+  - fixed_ctx_check names one more than in 64: `Wc14StereoVoice calls sub_8393AC80`. It is no longer inlined there; it neither reads nor writes x27, and sub_8393AC80 is its caller: x27 passes through. Harmless.
+  - Objects with 4 KB blocks of zeros: register_file.cpp and imgui_demo.cpp, the same blocks in both builds: their data, no damage.
+
 ### PES18-NX read for what serves here (2026-12-26)
 
 github.com/JohnJames29/PES18-NX (v0.98.0, 5744b694, GPL-3.0; the same base as this port; the user's friend pointed at it). Its docs: pes18-smooth60-ledger.md,
