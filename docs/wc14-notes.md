@@ -1003,10 +1003,16 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **With rex_profile.log (given later; out/t/thr62.py, the same lines of unbroken play, 71 and 69):** the sound thread 33.6 -> 31.3 points (the stereo mix: 2.3, not 3 to 5), and in the slowest quarter 36.3 -> 31.9: it
   no longer grows in the dips. The front end's thread 10.4 -> 9.0; core 3's idle time 14.5 -> 9.6 (5.2 at least, never under 5), so some 5 points moved, not 7. The match costs the same: 5.5 points a step a second. Some 7 points
   freed on cores 0-2, and the match took 3.7 of them: the rest was not turned into steps, which agrees with the next point. (The idle time of cores 0-2 is not in the log: this is by the threads' sums.)
-- **A step that ends late is never made up.** The game's update queue (sub_8292E9B8 puts in, sub_8292EF60 takes out) has room for one and gives the place back only when the step has ENDED: what is asked for
-  meanwhile is lost, and a short step after a long one waits for its turn all the same. Steps of 32 to 34 ms on average give 28.8 a second where their length alone would allow 29.9 (runs 60 and 62 alike, 59
-  28.2). Over run 62's match some 0.9 steps a second go this way: nearly half of the 1.9 missing. A model (out/t/carry62.py: each line's own mean and spread, one step owed at most) gives 29.0 for 28.1, 28.4 if each
-  step then takes 1 ms more, and 27.7, worse than now, with 2 ms more. Not done: who sends "Gameplay::Update" was not found yet (the input thread, sub_8235E618, ticks on a fixed grid by sub_8235A278).
+- **A step that ends late: most of it is made up already. (The first reading, "0.9 steps a second are lost", was wrong.)** How a step is asked for: the input thread (sub_8235E618) ticks 60 times a second by a clock
+  (sub_8235A278 at its +96, mode 2: ticks missed are forgotten; mode 1 would make them all); each tick calls sub_82365960 for every pad, which writes the pads in the queues "localinput" (room for 1) and "input"
+  (room for 2) and with AI_RUN_AT_30HZ asks for the step ("Gameplay::Update", sub_82365160) every second tick. The main thread holds the queue's lock for the whole step (sub_8292EF60), so a tick inside a step waits
+  for its end, and the next one follows at once if its time has come: a late step starts right after the long one. Only ticks further behind are lost.
+  Checked against 215 lines of play of runs 59, 60 and 62 (out/t/model63*.py): a queue that loses all that is asked for during a step would give 17 to 20 steps a second, one that keeps one on a fixed grid is 0.6 to 0.9 too
+  fast for steps of 31 to 33 ms, this one is within 0.6 everywhere and closest in the slow lines.
+- **Written, off by default, not built: wc14_late_step** (app/src/wc14_late_step.cpp): the clock remembers up to two ticks (one step) while a match runs. tools/tests/late_step_test.py, with the game's own clock and queue:
+  steps of 33 ms with 5 of spread 28.42 -> 28.57 a second, 28 ms and 42 ms unchanged, one step at most after a stop. The model: +0.1 to +0.3 on run 62's match. Not worth a console test of its own, and
+  too small to be seen in one: lines of 10 s spread by more than that.
+- **So the match is slow because its steps are long.** 1 ms less a step is some +0.6 steps a second (same model). A step of 33.9 ms is 26.9 on a core and 7 waiting: that wait is the next thing to look at.
 
 ## The black stands: the crowd is a resolve the CPU reads
 

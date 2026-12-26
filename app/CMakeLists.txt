@@ -609,6 +609,7 @@ set(RENUT_SOURCES
     # wc14-nx (2026-12-24): how fast the match itself runs (steps a second), for the log and the panel.
     src/wc14_match_speed.cpp
     src/wc14_replay_wait.cpp  # wc14-nx (2026-12-25): run 61's hang
+    src/wc14_late_step.cpp  # wc14-nx (2026-12-25): the steps the input thread forgets
     src/profiler/banjo_pc_profiler.cpp
     # PNG captures of the presented game image (nfsmw_captura_cada_s), from nfsmw-nx: for testing.
     src/native/nfsmw_nativo_captura.cpp
