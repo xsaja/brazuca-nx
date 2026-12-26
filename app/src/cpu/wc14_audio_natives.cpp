@@ -3,6 +3,7 @@
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
+#include <rex/memory/utils.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
@@ -42,15 +43,14 @@ namespace wc14::audio {
 bool StereoOn() {
   static const bool on = [] {
     if (!REXCVAR_GET(wc14_audio_stereo)) return false;
-    auto* memory = REX_KERNEL_MEMORY();
-    auto* heap = memory->LookupHeap(kStereoPairs);
-    uint8_t* const pairs = memory->TranslateVirtual<uint8_t*>(kStereoPairs);
+    uint8_t* const pairs = REX_KERNEL_MEMORY()->TranslateVirtual<uint8_t*>(kStereoPairs);
     for (const auto& p : kStereoSurrounds)
       if (pairs[p.at] != p.was) {
         REXLOG_WARN("[wc14] the sound in stereo: off, the game's channel table is not the known one ({} is {:02X})", p.at, pairs[p.at]);
         return false;
       }
-    if (!heap || !heap->Protect(kStereoPairs, 128, rex::memory::kMemoryProtectRead | rex::memory::kMemoryProtectWrite)) {
+    // The host's own permission: the guest heap has these pages of the image as not committed on the console and refuses (run 60).
+    if (!rex::memory::Protect(pairs, 128, rex::memory::PageAccess::kReadWrite, nullptr)) {
       REXLOG_WARN("[wc14] the sound in stereo: off, the game's channel table cannot be written");
       return false;
     }

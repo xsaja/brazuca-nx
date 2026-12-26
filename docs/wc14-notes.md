@@ -929,7 +929,7 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **Cheap points not taken:** the panels, open the whole match (4.5 to 4.9 points measured in 56 and 57); core 3 idles 16.2 % (9 at the worst) and the FE thread (8.5) might go there under
   the decoder's priority, if nobody waits for it (not checked).
 
-### For run 60 (built 2026-12-25, not played)
+### For run 60 (built and played 2026-12-25)
 
 - **The front end's thread on core 3 during the match** (`wc14_front_end_core3`, src/wc14_match_speed.cpp): sub_8235E180, a loop on its own clock (sub_8235A278 -> KeDelayExecutionThread:
   85 % of run 57's stacks); no other thread was seen waiting for it. 8.5 points, 10.6 at most in the match; core 3 idles 16.2 there (9 at the worst). Every second of play (a step over 17 ms on
@@ -954,6 +954,17 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **Another PGO session:** only the functions with natives have lost their profile (the shards' own warnings), and those are straight vector code. A guess: a point at most, for an instrumented build,
   a slow session and a second build. Better once, last, when no native is to come; and with a second half and the minigames in it.
 - **The sum:** ~23 points too many in run 59; panels closed 4.5 to 4.9, front end 8.5, bones 1.5 to 2: 27 to 28 steps a second. With the stereo mix (3 to 5) some 28 to 29.
+
+### Run 60 on the console (2026-12-25, 19:41 to 20:06, handheld, stock clocks, a whole match, panels closed)
+
+- **Match speed: 25.8 -> 27.7 steps a second** (the 10 s lines whose half's clock runs, 92 and 98 of them: out/t/ms60.py), as the sum said without the stereo mix (27 to 28). A step 36.8 -> 32.6 ms,
+  27.9 -> 25.5 on a core. 60 fps, no hang, no block of sound missing.
+- **The stereo mix never came on:** "BaseHeap::Protect failed due to uncommitted page". The guest heap has the image's pages at 0x821E0000 as not committed on the console (why was not looked for: the image is
+  read and written all the same). The PC's matches wrote the table by a debugger, so nothing had tried this path. Fixed (rex::memory::Protect, the host's own permission), compiled, NOT seen on the console.
+- **The dips left** (seconds of 18 to 22 steps): the slowest quarter of the 10 s lines against the fastest (out/t/win60.py): sound thread 36.6 / 31.0, XMA decoder 19.3 / 16.4, frame thread 54.4 / 52.5. The workers
+  and the match thread get LESS (140.9 / 150.4: the step waits for a core). Cores 0-2 at ~290 of 300. So the sound is what grows in the dips.
+- **The user: moments where the commentators could have spoken and did not.** Not the stereo mix (off) and not lost blocks. Not explained: the slow reads' warnings (300) are spent before the kick-off. New lines
+  "[io] commentary: N s without a read" and "a read took" (xboxkrnl_io.cpp) for the next run.
 
 ## The black stands: the crowd is a resolve the CPU reads
 

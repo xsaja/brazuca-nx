@@ -454,6 +454,19 @@ inline void NoteRead(uint64_t us, uint32_t bytes, const std::string_view path,
 
   const bool reread = NoteRange(path, displacement, bytes);
 
+  // wc14-nx (2026-12-25): the commentary's own reads (6 KB of the speech bank), for the user's "they could have said something": the silences
+  // between two of them and the slow ones, apart from the warnings below, whose 300 are spent before the kick-off.
+  if (bytes <= 6144 && path.ends_with("spa_mx.big")) {
+    static std::atomic<int64_t> last{0};
+    static std::atomic<uint32_t> count{0};
+    const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const int64_t before = last.exchange(now, std::memory_order_relaxed);
+    const uint32_t n = count.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (before && now - before >= 6000)
+      REXKRNL_INFO("[io] commentary: {:.1f} s without a read, {} reads so far", (now - before) / 1000.0, n);
+    if (us >= 60000) REXKRNL_INFO("[io] commentary: a read took {:.0f} ms", us / 1000.0);
+  }
+
   const int32_t warning_ms = REXCVAR_GET(masseffect_io_warning_ms);
   if (warning_ms > 0 && us >= static_cast<uint64_t>(warning_ms) * 1000ull &&
       g_io_warnings.fetch_add(1, std::memory_order_relaxed) < 300) {
