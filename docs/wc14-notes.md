@@ -1028,6 +1028,15 @@ players; the close-ups of the stands drop a lot. 25 captures.
   as the sleep's limit. tools/tests/job_wake_test.py (the generated wait and job end, the SDK's own code): 9,399 waits, all after their job, 15 us after it on average. The gain, modelled as written (24 runs each): +0.06 and +0.13
   (+-0.18) steps a second, less than the +0.15 and +0.34 above (12 runs, ideal wake). It is for riding along, not for a test of its own. The log says "job wakes: ... ended by a job, ... by their time".
 
+### sub_8328FE28 by hand (2026-12-25; in no build yet)
+
+- **What it is:** how a player gets to a place: which way to turn, how much of the turn is done on the way, the time it takes and the speed at the end. 3.0 points on the workers in run 57, its own code only.
+- **Two ways, one of them rare:** of 4,500 calls of a real match (out/capt3, out/capt4: `run`, sub_8328F870 on the first disc) 96 % go to a place farther than the turn needs. That way is the native's (app/src/cpu/hot/wc14_run_natives.h,
+  key `wc14_hand_runs`, on); turning on the spot and unusual calls are left to the generated code before anything is written. The plan of the run is still sub_82955020's native.
+- **The same bits:** tools/tests/run_native_test.py, three seeds: 1.4 million calls taken, the real ones among them, 0 different. It needs the tables the game fills at its start (83CC2470, 83C9A170, 83D06C20: just below pi).
+- **The gain, estimated:** llvm-mca for a Cortex-A57, the way taken: 1,287 -> 572 cycles a call (241 -> 37 stores). With the 4 % done twice in part: some 1.5 of the 3.0 points, +0.2 to +0.3 steps a second.
+- **Build 63, if it is made:** this, `wc14_job_wake` with `switch_yield_wake_on_progress`, and `wc14_late_step`: the two keys go in the toml. Together +0.3 to +0.7 steps a second.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

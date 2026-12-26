@@ -3486,6 +3486,7 @@ template <class S>
 #include "cpu/hot/wc14_curve_natives.h"
 #include "cpu/hot/wc14_pose_natives.h"
 #include "cpu/hot/wc14_step_natives.h"
+#include "cpu/hot/wc14_run_natives.h"
 // wc14-nx (2026-12-24): the audio thread's again: what moves the samples between its voices.
 #include "cpu/hot/wc14_mixer_natives.h"
 // wc14-nx (2026-12-25): the matrices the models are drawn with.

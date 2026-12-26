@@ -43,7 +43,7 @@ using audio::StoreR;
 using audio::U32;
 using audio::V;
 
-enum : uint32_t { kCurves = 0, kPose, kHeading, kReplay, kFades, kLanes, kBones, kCount };
+enum : uint32_t { kCurves = 0, kPose, kHeading, kReplay, kFades, kLanes, kBones, kRuns, kCount };
 extern uint8_t g_on[kCount];  // 0 not read yet, 1 off, 2 on
 bool Read(uint32_t which);
 [[gnu::always_inline]] inline bool On(uint32_t which) {

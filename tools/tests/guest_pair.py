@@ -163,13 +163,16 @@ INCLUDES = ['app', 'app/src', 'app/generated', 'sdk/include', 'app/out/pc/rexglu
             'sdk/thirdparty/fmt/include', 'sdk/thirdparty/spdlog/include', 'sdk/thirdparty/tomlplusplus/include']
 
 
+LOST_DOES = 'std::printf("called NAME\\n"); std::exit(3);'  # what a function without a definition does
+
+
 def run(main, have, lost, seed, extra, files=None, timeout=300):
     """Builds PRELUDE + main and runs it with the files (name -> bytes) as arguments: (exit code, output)."""
     with tempfile.TemporaryDirectory() as tmp:
         text = PRELUDE + main
         ours = ''.join('#define %s guest_%s\n' % (n, n) for n in lost if not n.startswith(('sub_', '__')))  # Windows has some of the names
         text = text.replace('@DECLS@', ours + ''.join('REX_EXTERN(__imp__%s);\nREX_EXTERN(%s);\n' % (n, n) for n in [*have, *lost]))
-        text = text.replace('@LOST@', ''.join('extern "C" REX_FUNC(__imp__%s) { std::printf("called %s\\n"); std::exit(3); }\n' % (n, n) for n in lost))
+        text = text.replace('@LOST@', ''.join('extern "C" REX_FUNC(__imp__%s) { %s }\n' % (n, LOST_DOES.replace('NAME', n)) for n in lost))
         text = text.replace('@FUNCS@', '\n'.join(have.values())).replace('@SEED@', str(seed)).replace('@ROOT@', ROOT)
         text = text.replace('@MS@', os.environ.get('TEST_MS', '40000'))
         src, exe = os.path.join(tmp, 't.cpp'), os.path.join(tmp, 't.exe')
