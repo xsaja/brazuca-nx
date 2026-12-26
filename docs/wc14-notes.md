@@ -966,6 +966,18 @@ players; the close-ups of the stands drop a lot. 25 captures.
 - **The user: moments where the commentators could have spoken and did not.** Not the stereo mix (off) and not lost blocks. Not explained: the slow reads' warnings (300) are spent before the kick-off. New lines
   "[io] commentary: N s without a read" and "a read took" (xboxkrnl_io.cpp) for the next run.
 
+### For run 61 (written 2026-12-25, not built)
+
+- **The front end's thread really on core 3** (src/wc14_match_speed.cpp). In run 60 its mask was 0xF with core 3 preferred. Core 3's idle time went from 16.2 to 13.8 only, and the thread takes 10.4: if the system's part of
+  the core stayed the same, some 7 points stayed on cores 0-2 (Katamari's draw thread had done the same). Now its mask is 0x8 during the match; after a second with core 3 under 2 % idle, 0xF for five
+  seconds. The log counts both every 60 s. Core 3 should be left with some 7 % idle: the score's own pace is what to look at.
+- **The stereo mix** can write its table now (see run 60), and **the commentary's silences** go to the log.
+- **The 65 taps' filter** (sub_83905F60, its native is of run 50, banjo_hand_natives.h): it went one group at a time when out and in overlap, and the game filters in its own buffer once a block. With out at or behind in, eight at
+  a time give the same (each batch reads before it writes). 43 % of the function's samples in run 57 were there: some 0.3 points. tools/tests/audio_mix_native_test.py has the case.
+- **The sum:** 7 and 3 to 5 and 0.3 points at 5.9 a step: 27.7 -> 29 to 29.5 steps a second, if the estimates hold.
+- **Looked at and left:** sub_8328FE28 (3.0 points on the workers, 1,166 lines without a loop or a hot place: 1 to 1.5 points for a long native); MarkedDelta (3.4, the renderer's delta, frame thread: flat);
+  the replay's thread (4.8) on core 3: no room left there; `banjo_deko3d_kick_submit` off (4.7 submissions a frame, some of core 3's time): the CPU reads the crowd's resolve, a later submission could make it wait.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

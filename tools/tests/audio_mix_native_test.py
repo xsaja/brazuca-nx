@@ -92,6 +92,7 @@ int main() {
       dst &= ~15u; src &= ~15u;
       c0.r3.u64 = dst; c0.r4.u64 = src; c0.r7.u64 = n; c0.f1.f64 = Gain(); c0.f2.f64 = Gain() / 64;  c0.f2.f64 = float(c0.f2.f64);
     }
+    if (which == 2 && R(2)) src = dst + 16 * (10 + R(20));                // in its own buffer: out about where the oldest input is
     if (which == 2) { c0.r4.u64 = dst; c0.r5.u64 = src & ~15u; c0.r6.u64 = kAt + 0x10000 + 4 * R(64); c0.r7.u64 = R(300); }
     c1 = c0;
     std::memcpy(before.data(), m, kSize);

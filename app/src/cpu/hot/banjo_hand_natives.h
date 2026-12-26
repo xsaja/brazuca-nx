@@ -3332,7 +3332,7 @@ template <class S>
     const uint8_t* const pin = ::banjo::hot::Raw(base, in);
     uint8_t* const pout = ::banjo::hot::Raw(base, out);
     uint32_t g = 0;
-    if (!audio_filter::Overlap(out, bytes, in, in_bytes)) {
+    if (out <= in || !audio_filter::Overlap(out, bytes, in, in_bytes)) {  // out at or behind in (the game in its own buffer): no input is read after it is written
       for (; g + 8 <= groups; g += 8) Groups<8>(pin + 16 * g, pout + 16 * g, rows);
       for (; g + 4 <= groups; g += 4) Groups<4>(pin + 16 * g, pout + 16 * g, rows);
     }

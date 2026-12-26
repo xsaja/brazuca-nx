@@ -42,7 +42,7 @@ REXCVAR_DEFINE_INT32(wc14_match_priority_ab_s, 0, "wc14-nx/Pacing",
 // stacks) takes 8.5 points of the three cores the match fills, and core 3 has 16 idle.
 REXCVAR_DEFINE_BOOL(wc14_front_end_core3, false, "wc14-nx/Pacing",
                     "Switch: while the match is calculated the front end's thread (the score, the messages) runs on core 3, after the "
-                    "sound decoder and the renderer's stage; it may leave it for another core that has nothing to do")
+                    "sound decoder and the renderer's stage; on any core while core 3 is full")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_INT32(wc14_front_end_core3_ab_s, 0, "wc14-nx/Pacing",
                      "wc14_front_end_core3 on and off in turns of this many seconds of play, each half measured (a test; "
@@ -57,6 +57,7 @@ extern "C" uint64_t RexSwitchPerfRead(unsigned id);  // sdk switch_perf.cpp: a c
 extern "C" unsigned RexSwitchSystemCoreThread(void);
 extern "C" void RexSwitchNoteSystemCoreThread(unsigned handle);
 extern "C" bool RexSwitchShareSystemCoreOf(unsigned handle, unsigned mask);  // sdk threading_switch.cpp
+extern "C" bool RexSwitchCoreIdleSample(int core, unsigned long long* idle_ticks, unsigned long long* at_ticks);
 #endif
 
 REX_EXTERN(__imp__sub_8236F1C0);
@@ -179,7 +180,7 @@ std::atomic<uint32_t> g_front_end{0};  // its handle; 0: not started
 bool FrontEndTurns() { return REXCVAR_GET(wc14_front_end_core3) && REXCVAR_GET(wc14_front_end_core3_ab_s) > 0; }
 
 // Every second of the match, from its thread. heavy: the match is being played (a step of a cutscene or a menu is under 15 ms on a
-// core, one of play over 20) and the cores are full. Asked again each time, as the kernel takes the thread to any core that is idle.
+// core, one of play over 20) and the cores are full.
 void FrontEnd([[maybe_unused]] bool heavy) {
 #if defined(__SWITCH__)
   static uint32_t moved = 0;  // the thread that has core 3 in its mask
@@ -188,7 +189,20 @@ void FrontEnd([[maybe_unused]] bool heavy) {
   if (!wanted || !thread) return;
   if (heavy) {
     const unsigned noted = RexSwitchSystemCoreThread();  // the one that leaves core 3 to an overlay stays the one it was
-    const bool ok = RexSwitchShareSystemCoreOf(thread, 0xF);
+    // Alone there, not with core 3 preferred among four: the kernel leaves a thread where an idle core took it, and in run 60 some 7 of
+    // its 10.4 points stayed on the match's cores (core 3's idle time fell by 2.4). A second with core 3 all but full (under 2 % idle): the four
+    // cores for five seconds, so the score does not wait.
+    static unsigned long long idle0 = 0, at0 = 0;
+    static uint32_t shared = 0, alone_s = 0, shared_s = 0;
+    unsigned long long idle = 0, at = 0;
+    if (RexSwitchCoreIdleSample(3, &idle, &at) && at > at0) {
+      if (at0 && double(idle - idle0) < 0.02 * double(at - at0)) shared = 5;
+      idle0 = idle, at0 = at;
+    }
+    const bool ok = RexSwitchShareSystemCoreOf(thread, shared ? 0xF : 0x8);
+    ++(shared ? shared_s : alone_s);
+    if (shared) --shared;
+    if ((alone_s + shared_s) % 60 == 0) REXLOG_INFO("[wc14] the front end's thread: {} s alone on core 3, {} s on the four", alone_s, shared_s);
     if (ok) RexSwitchNoteSystemCoreThread(noted);
     static bool told = false;
     if (!told) REXLOG_INFO("[wc14] the front end's thread to core 3 during the match: {}", ok ? "done" : "REFUSED");
