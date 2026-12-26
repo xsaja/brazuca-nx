@@ -26,7 +26,8 @@ def main():
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--remove', action='store_true')
     args = ap.parse_args()
-    sites = re.findall(r'^\{0x([0-9A-F]{8}),', open(os.path.join(ROOT, 'app/src/cpu/wc14_repeat_sites.inc')).read(), re.M)
+    sites = [h + l for h, l in re.findall(r'^\{0x([0-9A-F]{4})u << 16 \| 0x([0-9A-F]{4})u,',
+                                          open(os.path.join(ROOT, 'app/src/cpu/wc14_repeat_sites.inc')).read(), re.M)]
     number = {a: i for i, a in enumerate(sites)}
     any_of = '|'.join(sites)
     head = re.compile(r'^(DEFINE_REX_FUNC\w*\(sub_(%s)\) \{|BANJO_HOT_ROOT_SPEC static void f_sub_(%s)\([^\n]*\) \{)([^\r\n]*)' % (any_of, any_of), re.M)

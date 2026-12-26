@@ -29,6 +29,13 @@ REXCVAR_DEFINE_BOOL(banjo_native_xaudio_src, false, "Katamari/Not built", "N&B's
 REXCVAR_DEFINE_BOOL(banjo_native_xaudio_src_verify, false, "Katamari/Not built", "Verify mode of the above (not in this port)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// The official handheld configuration with the memory at 1600 MHz (0x92220007) in place of the one at 1331.2 (from PES18-NX, which has it on:
+// its GPU went from 16.5 to 14.8 ms a frame in a heavy match). Read once at the start by renut_app.h.
+REXCVAR_DEFINE_BOOL(wc14_handheld_ram_1600, false, "wc14-nx/Pacing",
+                    "Handheld: the console's own profile with the GPU at 460.8 MHz and the memory at 1600 MHz (more room for the GPU, more "
+                    "battery used). false: memory at 1331.2 MHz. Docked: no effect")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 // The hand-written natives' keys and banjo_hot_count are cpu/banjo_hot_guest.cpp's (Katamari's natives: memset and the
 // matrix routines, cpu/hot/banjo_hand_natives.h).
 

@@ -70,6 +70,7 @@ std::atomic<bool> g_done{false};
  * unchanged RAM" pair, setting this to true takes the RAM 1600 one anyway.
  */
 std::atomic<bool> g_allow_ram_1600{false};
+std::atomic<bool> g_prefer_ram_1600{false};  // wc14-nx (from PES18-NX, github.com/JohnJames29/PES18-NX, GPL-3.0)
 
 /*
  * Watchdog state. g_emc_original is the memory clock the console had before we touched anything, in
@@ -213,6 +214,14 @@ extern "C" void RexSwitchApmAllowRam1600(int allow) {
   g_allow_ram_1600.store(allow != 0, std::memory_order_relaxed);
 }
 
+// wc14-nx (2026-12-26, from PES18-NX): the official GPU 460.8 + memory 1600 configuration (0x92220007) at once, not its
+// sibling with the memory at 1331.2. One of apm's own list, not an overclock. PES18-NX measured 16.5 -> 14.8 ms of GPU a
+// frame in a heavy match in handheld.
+extern "C" void RexSwitchApmPreferRam1600(int prefer) {
+  g_prefer_ram_1600.store(prefer != 0, std::memory_order_relaxed);
+  if (prefer) g_allow_ram_1600.store(true, std::memory_order_relaxed);
+}
+
 extern "C" void RexSwitchApmApply(void) {
   const int mhz = g_request.load(std::memory_order_relaxed);
   if (mhz <= 0 || g_done.exchange(true)) {
@@ -259,7 +268,7 @@ extern "C" void RexSwitchApmApply(void) {
    * once said the memory was still at 1331.2, and one second later it was at 1600.
    */
   for (const Candidate& c : kCandidate) {
-    if (c.mhz != mhz) {
+    if (c.mhz != mhz || (g_prefer_ram_1600.load(std::memory_order_relaxed) && c.emc != 1600)) {
       continue;
     }
     if (R_FAILED(apmSetPerformanceConfiguration(mode, c.config))) {
@@ -361,6 +370,7 @@ extern "C" void RexSwitchApmWatch(void) {
 #else   // !REX_PLATFORM_SWITCH
 extern "C" void RexSwitchApmRequestGpuMhz(int) {}
 extern "C" void RexSwitchApmAllowRam1600(int) {}
+extern "C" void RexSwitchApmPreferRam1600(int) {}
 extern "C" void RexSwitchApmApply(void) {}
 extern "C" void RexSwitchApmWatch(void) {}
 #endif  // REX_PLATFORM_SWITCH

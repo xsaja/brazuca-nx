@@ -461,7 +461,8 @@ NRO for every disc (USA + TU1 == ours + TU1).
 - Clean: override_labels_check 0 of 902, switch_check (0 truncated / wrong / missed), read_before_write (nothing the base does
   not have), non_argument audit 174, all in the keep list, audio_mix_native_test OK.
 - post_codegen: 88 min at low priority, 51 at normal. `out/post72` is the tree after step 72: a change of the memory rules, hand.txt or
-  localized*.txt only needs `rm -rf app/generated; cp -rp out/post72 app/generated` and `RENUT_POST_FRESH=1 RENUT_POST_FROM=73`
+  localized*.txt only needs `rm -rf app/generated; cp -rp out/post72 app/generated`, `py tools/direct_calls_late.py --gen app/generated --write` (2026-12-26: without it the calls of
+  a function new in a list, or of a new REX_HOOK_RAW, go past the copy or the hook without a word) and `RENUT_POST_FRESH=1 RENUT_POST_FROM=73`
   (some 15 min at normal priority). Not valid after a new codegen.
 - The two mixer natives needed a localized.txt line: 8 calls went to the slow version (also true on base-sync-987).
 - Switch syntax check without the precompiled header (the one in app/out is the base's: stale, errors of redefinition): 13 of 13 hot
@@ -1093,6 +1094,42 @@ The user: better, the slow moments could be counted; sound good. Slow at a corne
   - The game does not slow down by itself: on the PC with the GPU held back (4 x 4 resolution, 14 to 25 fps; out/t/pcsteps64b.py) those scenes keep 30.0 steps a second.
   - **Fix: `banjo_late_input = false`** (defaults and out/t/wc14_prueba64b.toml; no build needed). Not played yet. The picture there stays at 22 to 28 fps: that is the GPU's.
 - Wrong turns on the way: a divider in the input object (+180) is set once, at its making; the queues are emptied by the match's own thread, not by the drawing one.
+
+### PGO session 65: the list of copies remade, the training build (2026-12-26)
+
+- **The list:** 478 functions more (425 -> 903), 24.8 % of run 57's main thread: runs 53 to 57 (every thread, 5 samples or more; `tools/switch_hot_bulk.py --merge`) and run 57's main thread (2 or more; out/t/mk65.py). A copy is
+  worth 0 to 6 % of its function's cycles, so this is a small gain; it goes in now because copies change the code a profile belongs to. 823FD9B0 was left out: `wc14_job_wake` hooks it.
+- **The calls of a new copy:** `out/post72` was made before the list, and `tools/direct_calls.py` (step 35) had made those calls direct: 1,007 calls of 335 functions would have gone past their copies.
+  `tools/direct_calls_late.py` puts them right on the saved tree. The tree of builds 58 to 64 is kept in out/gen64_tree.
+- **46 of the 429 old copies came out slower the first time** (more registers written at exit; 27 better): `wc14_repeat_sites.inc` (a table for the log, since build 60) named 45 functions by their whole
+  addresses, and tools/reg_liveness.py takes a function an app source names for one called from outside, with every register live. The table now holds the addresses in halves, and
+  8328FE28's native is told apart (`POINTER_REASONS`). After it: 1 copy with one register more. **To check at every new tree:** out/t/skip65.py. A diagnostic must not name guest functions in whole.
+- **The stamp and a half-way tree:** post_codegen.py reset renut_pch.h when a tool had changed, also on a tree saved half way, and step 82 did not find its place. Not any more with RENUT_POST_FROM.
+- **The PC match (guard65b, the first tree, hand natives off, 900 s):** 782 of the 907 copies reached, 190 million calls compared, 4 differences, all in old copies: 83611810, 8361C238 and 82FC9D58 (the sign of a
+  NaN: the PC's), 82FF6B78 (v0 in the guard's logged form only; the real form was equal). No new copy differed.
+- **Memory:** a hot shard takes 2.4 GB and more in cc1plus: two at a time (out/t/build65.sh), the rest at six. Six of them and a PC match left 0.6 GB free.
+
+### PES18-NX read for what serves here (2026-12-26)
+
+github.com/JohnJames29/PES18-NX (v0.98.0, 5744b694, GPL-3.0; the same base as this port; the user's friend pointed at it). Its docs: pes18-smooth60-ledger.md,
+pes18-gpu-60.md, pes18-stable60.md, pes18-bottleneck-report.md. It reaches 59.9 fps docked at 1080 lines and 60.0 in handheld at 720, stock clocks. **Its limit was the GPU
+(19 -> 14.6 ms at 1080); ours in a match is the Main thread**, so most of it does not touch the match speed. "M there" = measured on its console, not here.
+
+- **Memory at 1600 MHz in handheld:** `wc14_handheld_ram_1600` (off; menu row; needs a restart). apm's own configuration 0x92220007 (GPU 460.8 + 1600) in place of 0x92220008
+  (1331.2), which switch_apm.cpp chose on purpose. M there: 16.5 -> 14.8 ms of GPU. All our handheld runs were at 1331.2. **No gain for the CPU to expect:** the render thread
+  took 4.27 / 4.48 / 4.38 / 4.28 ms a frame in runs 51, 52, 55, 56 (docked, 1600) and 4.28 / 4.28 in 53 and 57 (handheld, 1331); different matches and builds.
+- **The command stage above the audio threads:** `banjo_deko3d_command_stage_priority = 43` (0x2B; our default 0x2E is the XMA decoder's priority too). M there, inside one match:
+  the stage late 16 ms or more 17 times -> 0. Here, windows with the render thread waiting 20 ms or more for the stage's last present: 57: 28, 58: 5, 59: 63, 60: 9, 62: 5, 63: 13 (up to
+  160 ms in the match), 64: 3, all in its first half minute. Toml only: for the definitive build.
+- **The stands' copies** (4.7 ms and 2 ms of depth out of 47 at 460 MHz: 1280x720 resolved out of 1280x736): PES had it (832 rows) and removed it. The key `ssasr_handover_pingpong` is
+  here, off; alone it showed no gain there: something later forced the copy. `pes18_alias_clear_takes` (about 1.0 ms with it) and `pes18_depth_rows_handover` (1.57 ms) did it. 736 and 720 rows are 6 blocks of 128 both, so
+  `pes18_row_alias_any_rows` is not needed. deko3d only: the PC cannot show it, and its emulator draws a row alias wrong. To port after the training, each behind a key.
+- **The profile and the lines:** GCC finds a function by its name and line. Its tools/pgo_keep_lines.py writes `#line` marks after an edit, so files can change after the
+  training. Build 64 against the profile of session 50: draw.cpp 0 of 1,224 lost, textures.cpp 0 of 349, render_thread.cpp 1 of 142 changed; xma_context.cpp and xboxkrnl_io.cpp not
+  checked (time).
+- **Objects older than restored files** (its 13n: a training made with another tree's game code): out/t/build65.sh touches app/generated first.
+- **More copies:** its list went from 681 to 1,543 with no gain (cg3 / cg4), but it was limited by the GPU: it says little about ours.
+- Not for us: the crowd merge (its shaders), the online task lock, dynamic heights, write-backs of screen images (ours are 1024x1024, 41-60 a run, at loads).
 
 ## The black stands: the crowd is a resolve the CPU reads
 

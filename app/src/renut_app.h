@@ -74,6 +74,7 @@ extern void (*rex_switch_capture_combo)();
 REXCVAR_DECLARE(bool, banjo_mesa_disk_cache_off);
 REXCVAR_DECLARE(bool, masseffect_nvk_cache_per_stage);
 REXCVAR_DECLARE(bool, banjo_gpu_boost);
+REXCVAR_DECLARE(bool, wc14_handheld_ram_1600);  // src/wc14_keys.cpp
 #if BANJO_RENUT_RENDERER
 REXCVAR_DECLARE(bool, banjo_renut_linked_stages);  // renut_engine/gpu/banjo_renut_tuning.cpp
 #endif
@@ -81,6 +82,7 @@ REXCVAR_DECLARE(bool, banjo_gpu_zcull_greater);
 #if REX_PLATFORM_SWITCH
 extern "C" {
 void RexSwitchApmRequestGpuMhz(int mhz);  // sdk/src/ui/switch_apm.cpp
+void RexSwitchApmPreferRam1600(int prefer);
 void RexSwitchApmApply(void);
 }
 #endif
@@ -229,6 +231,7 @@ public:
         // (rex_stderr.log) and requests nothing when docked.
         if (banjo::EnhancementActive(banjo::EnhancementGroup::kNonCpu, REXCVAR_GET(banjo_gpu_boost))) {
             RexSwitchApmRequestGpuMhz(460);
+            RexSwitchApmPreferRam1600(REXCVAR_GET(wc14_handheld_ram_1600) ? 1 : 0);
             // Port 395 (Gears-NX, 2026-11-27): on a thread of its own (switch_apm_on_thread): its StillMemoryDuring poll
             // held the start about 1.5 s before the window was made. Joined at OnShutdown (std::thread::detach throws
             // ENOSYS on the Switch).

@@ -29,6 +29,12 @@ void RexSwitchApmCpuBoost(int mode);
 void RexSwitchApmAllowRam1600(int allow);
 
 /*
+ * Ask for the official configuration with the memory at 1600 MHz and not for the one at 1331.2 (accepts it too).
+ * Off by default. Called before RexSwitchApmApply.
+ */
+void RexSwitchApmPreferRam1600(int prefer);
+
+/*
  * Requests the profile. Does nothing if 0 was requested, if the console is docked, or if it was
  * already called. If the configuration does not exist in this firmware, apm returns an error and
  * changes nothing.

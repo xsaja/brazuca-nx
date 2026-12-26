@@ -776,6 +776,8 @@ def main():
     # RENUT_LIVENESS_NATIVE_CALLS_MIRROR=0: as before.
     if os.environ.get('RENUT_LIVENESS_NATIVE_CALLS_MIRROR', '1') != '0':
         POINTER_REASONS += ('named in app/src/cpu/hot/banjo_hand_natives.h',)
+        # wc14-nx (2026-12-26): and the native of sub_8328FE28, which calls sub_82955020 where its original does.
+        POINTER_REASONS += ('named in app/src/cpu/hot/wc14_run_natives.h',)
 
     # renut-ultimate (2026-12-10, game-code idea 133; docs/game-code-ideas.md): a function the host sources name (a
     # hook's replaced original, a guest function host code calls) is entered from host code, which follows the

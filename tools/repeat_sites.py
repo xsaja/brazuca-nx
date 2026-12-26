@@ -99,7 +99,8 @@ def scan(code, name, depth, memo):
 
 def main():
     code = pickle.load(open(os.path.join(ROOT, 'out/census/gf.pkl'), 'rb'))
-    out = ['// Made by tools/repeat_sites.py: {address, r3-r10 read, f1-f8 read, v1-v8 read, the 16-byte pieces read through r3-r10}.']
+    out = ['// Made by tools/repeat_sites.py: {address, r3-r10 read, f1-f8 read, v1-v8 read, the 16-byte pieces read through r3-r10}.',
+           '// The address in two halves: whole, tools/leaf_dead_stores.py takes it for a caller of the function (2026-12-26).']
     for f in FUNCS:
         if 'sub_' + f not in code:
             print('not a function:', f)
@@ -109,9 +110,9 @@ def main():
         fl = sum(1 << (int(x[1:]) - 1) for x in reads if x[0] == 'f')
         v = sum(1 << (int(x[1:]) - 1) for x in reads if x[0] == 'v')
         mem = [sum(1 << k for k in pieces.get('r%d' % i, ())) if r >> (i - 3) & 1 else 0 for i in range(3, 11)]
-        out.append('{0x%s, 0x%02X, 0x%02X, 0x%02X, {%s}},' % (f, r, fl, v, ', '.join('0x%08Xu' % m for m in mem)))
+        out.append('{0x%su << 16 | 0x%su, 0x%02X, 0x%02X, 0x%02X, {%s}},' % (f[:4], f[4:], r, fl, v, ', '.join('0x%08Xu' % m for m in mem)))
     open(os.path.join(ROOT, 'app/src/cpu/wc14_repeat_sites.inc'), 'w', newline='\n').write('\n'.join(out) + '\n')
-    print(len(out) - 1, 'functions')
+    print(len(out) - 2, 'functions')
 
 
 if __name__ == '__main__':
