@@ -1059,7 +1059,7 @@ No hang; the user: sound and players right, the slow stretches still there. Unbr
 - **So, next:** room on core 3 for part of the sound thread (30 points). Not by taking the console's sysmodules out (the user: other people's consoles have to run it too); most of that half is Horizon's anyway: banjo-nx's notes have it at ~42 % on another console.
   The user's order: the XMA decoder lighter first; core 3 with care, it is the system's; the game shares the work out by itself, moment by moment; then a new PGO.
 
-### For run 64: a lighter sound decoder, and part of the sound to core 3 by itself (2026-12-26, built the same day, not played)
+### For run 64: a lighter sound decoder, and part of the sound to core 3 by itself (2026-12-26, built and played the same day)
 
 - **What the decoder does with its 16.6 points** (run 57's samples): decode_frame 35 % and its transforms 18; about a quarter is what FFmpeg's calls do around each frame of 512 samples (a buffer from the pool, malloc and its locks, the side data).
 - **Frames that repeat** (`banjo_xma_frame_cache`, the base's, off until now; on, 256 MB): a whole match on the PC, 13 minutes, every frame checked against a codec of its own (`_chain_verify`): **77 % answered (62 % in the first two minutes, 73 to 90 % after), 0 of
@@ -1074,6 +1074,25 @@ No hang; the user: sound and players right, the slow stretches still there. Unbr
 - `wc14_core_balance_ab_s = 60` in out/t/wc14_prueba64.toml: a minute with it, a minute without, each half's steps a second, frames and gaps in the log ("core BALANCE, all" / "without the balance, all"); "[wc14] core balance:" has core 3's idle time and how much went there.
 - **The model** (out/t/opt63b.py, 12 runs, two calibrations): 12 % of the sound on core 3 +0.6 to +0.7 steps a second, 32 % +1.2 to +1.4, 50 % +1.6 to +1.9. It was too optimistic for 63. (`snd` there is ms a block, 1.67 of it now, not a share: a first reading that 20 % was enough was wrong.)
   Keeping the sound off the match thread's core without core 3: 0.
+
+### Run 64 on the console (2026-12-26, handheld, a whole match): the balance works, and why the stands ran slow
+
+The user: better, the slow moments could be counted; sound good. Slow at a corner (minute 30), many players together (53), and at two close-ups of the stands (72 and 90+).
+
+- **The balance, in turns of 60 s** (out/t/ab64.py, lines of 10 s of unbroken play inside one turn: 26 with it, 30 without): **29.52 steps a second against 28.80**, the same work a step
+  (26.5 ms on a core), 1.9 ms less waiting; a shuffle of the lines gives as much 6 times in 10,000. No line with it is under 28, 16 % of those without are. It took 40 to 49 % of the sound's
+  blocks, 9.6 to 12.3 points; core 3's idle time 17.2 % on average with it (9.1 the least), 20.2 without; everything back for late sound: 0 times. 0 blocks missing. The slow minute 53 was a turn without it.
+  With 75 % instead of 50 core 3 would be left with 4 to 11 %: not raised.
+- **The XMA decoder: 16.3 -> 6.5 points** (as estimated). 63 to 98 % of the frames answered from the cache in play, 256 MB full after 4 minutes.
+- **All of run 64: 29.17** (62: 28.13, 63: 27.20, 60: 27.45, the same filter); 64 - 62 = +1.04 (95 %: 0.74 to 1.34), with alike draws (454, 447) and work a step (26.3, 26.9 ms). Lines under 28: 7 % for 45 %.
+- **The close-ups of the stands ran at 8 to 12 steps a second with the match's thread at 14 % of a core: ours, not the game's.** `banjo_late_input` (the base's, on) puts the frame's first read of the
+  pad off by the frame's slack, up to 80 % of a frame when the GPU is the limit. It takes the reading thread for the drawing one. Here the pads are read by the input thread (sub_8235E618), which ticks 60 times a second, forgets
+  the ticks it misses and asks for a step every second tick: a sleep of 22 to 37 ms in it takes the steps away. (Sonic 4 had the same: kanelynch-nx's note in core/frame_latency.cpp.)
+  - Run 57's stacks (out/t/inp57b.py): 53 % of that thread's time in the stands is that sleep, 0.9 % in play.
+  - Runs 57 to 64 (out/t/late64.py): 19 lines under 24 steps with a step under 20 ms, the delay is over 3 ms in all 19; without delay such lines have 29.9. First reads on the drawing thread: 0 of 228,232.
+  - The game does not slow down by itself: on the PC with the GPU held back (4 x 4 resolution, 14 to 25 fps; out/t/pcsteps64b.py) those scenes keep 30.0 steps a second.
+  - **Fix: `banjo_late_input = false`** (defaults and out/t/wc14_prueba64b.toml; no build needed). Not played yet. The picture there stays at 22 to 28 fps: that is the GPU's.
+- Wrong turns on the way: a divider in the input object (+180) is set once, at its making; the queues are emptied by the match's own thread, not by the drawing one.
 
 ## The black stands: the crowd is a resolve the CPU reads
 
