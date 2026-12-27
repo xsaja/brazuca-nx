@@ -36,6 +36,10 @@ Logs, saves (`renut/`) and the shaders the console compiles are kept in the same
 project had this name can simply be renamed from `wc14-nx` to `brazuca-nx`: the saves stay, and the options in its
 `wc14.toml` are copied to `brazuca.toml` once.
 
+The game's last squads (optional: the Xbox 360 packages `Squads 20140715100426` and `Assets 20140715100353A`) are saved data:
+unpacked, each goes to `renut/B13EBABEBABEBABE/454109D4/00000001/<name>/<name>`, and the game opens them by itself at its
+start. The installer page does it.
+
 > [!CAUTION]
 > **Launch it through a forwarder made with [Sphaira](https://github.com/ITotalJustice/sphaira)**, from the HOME menu, so the
 > game gets the memory and the four CPU cores it needs. If you rename the folder or the NRO, make the forwarder again: it
