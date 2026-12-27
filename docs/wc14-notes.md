@@ -1227,7 +1227,7 @@ slowness, and short cuts in the sound: 37 silent gaps (79 blocks) in 134 windows
   of wait), so nothing is wrong with how it waits: the workers have no core. In the model none of these helps: the workers raised while the main
   thread waits, a look before they sleep, the main thread spinning first, workers tied to a core. Only work taken off the three cores does: a
   quarter of the sound +0.4 steps a second, half of it +0.7.
-- **The short cuts are ours, since build 66.** XAudio's two mixer threads (8396BE50, 8396BEB0) take three waits a round, 187.5 rounds a second:
+- **The short cuts are ours, since build 66** (wrong for the gaps: see run 68, below)**.** XAudio's two mixer threads (8396BE50, 8396BEB0) take three waits a round, 187.5 rounds a second:
   the profile's "woken by signal" should read 562.5. It falls short when a round is lost, that is, when the mixer was not done 5.3 ms
   later, and the callback then hands over an empty block. Rounds lost in a window of 10 s of the match (the system's own load on core 3 in
   brackets):
@@ -1267,6 +1267,28 @@ slowness, and short cuts in the sound: 37 silent gaps (79 blocks) in 134 windows
 - **Built 2026-12-27** on 67's folder and profile (145,291,461 bytes, sha1 f7f0ebe3; `out/t/wc14_prueba68.toml`); not played yet. What to look at: "woken by
   signal" near 562 and the silent gaps near 0 in the match, the naps of "renut stage" well under 2,900 a second, the poll-slice wakes near 360.
 - **Left out:** `input_switch_pairing_plan` (in handheld mode it would make a Pro Controller player 2); "PRESS START" on the title (a text).
+
+### Run 68 on the console (2026-12-27, handheld, 22 minutes): the mixer keeps its rounds, the silent gaps stay
+
+No errors, no hang. 29.54 steps a second and 59.6 fps; at the same number of draws a frame it is run 66's and 67's (400 to 480 draws: 29.60 in 66,
+29.56 in 68; 480 to 560: 29.01, 29.38, 29.27). No gain in speed shown.
+
+- **What the priorities did:** rounds lost by XAudio's mixers in 10 s of match 6.4 -> 0.2, the lowest of any run.
+- **What they did not:** 27 silent gaps (49 blocks) in 129 windows, for 67's 37 (79, of which 33 in one window) and 66's 4. Windows of the match with a gap:
+  24 % in 67, 26 % in 68. So the lost rounds were real but **not the cause of the gaps: "The short cuts are ours, since build 66", above, is wrong as
+  the explanation of them.**
+- **Discarded with runs 57 to 68** (out/t/gapcause68b.py, gapio.py, gapscene.py, gapfeat68.py): the decoder's rescues by the locking thread (runs 59 to 63 have
+  2,400 to 3,000 a window and fewer gaps), slow reads of the card (fewer in the windows with a gap), scene changes, the commentary's pauses. No number of the
+  profile tells a window with a gap from one without in both runs; core 3's idle time does a little (9.9 against 14.1 % in 68). The PC's mix has no
+  silent block in 60 s of match (out/t/pcmute.py), so the game does not make them by itself.
+- **A gap in the count is not always one that is heard:** run 59 had 28 and the user heard the sound as perfect.
+- **What is missing:** the moment. The counter only adds up; windows of 10 s hide one stall of some 50 ms. Next, if the user hears them: at a gap's first
+  silent block, log the time and the last blocks of the game's sound thread (start, end, core), the mixers' last rounds and what the decoder was at.
+- **The stage's rest costs the render thread:** at 450 draws 4.61 ms a frame for 3.69 (66) and 3.89 (67), 24.0 % of a core at 444 draws for 22.1 % at 452; it wakes
+  the stage on cores 0 to 2, where there is no room, to save 1.9 points on core 3. `banjo_deko3d_command_stage_poll_rest_us` back to 0 in the next toml (no
+  build). Likely, not proven: the user also chose the MAKO filter in the menu (a scaler; the image is 1:1 in handheld mode, GPU 11.8 ms as before).
+- Naps of the stage 2,907 -> 479 a second, looks of the idle game threads 1,920 -> 762 (360 expected).
+- The Switch's button pictures loaded; the controllers screen was not opened (handheld), so it stays unchecked, as does a second player.
 
 ## The black stands: the crowd is a resolve the CPU reads
 
