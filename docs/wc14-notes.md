@@ -1614,8 +1614,9 @@ inline literal was checked in the function it came from). Found here rather than
 datax.big (the shaders, the renderer's Lua, the inis) is the only encrypted archive; data0-7.big are plain. Each of its
 121 entries is wrapped in EASF, read out of default.xex:
 - **Header, 48 bytes:** "EASF", u32 plaintext size, the 8-byte key id "datax   ", the SHA-256 of the first 32
-  plaintext bytes (checked by the reader, sub_823D97E8).
-- **Cipher:** AES-128-CBC from byte 48, PKCS#7. The key is the game's own (not published).
+  plaintext bytes (checked by the reader).
+- **Cipher:** AES-128-CBC from byte 48, PKCS#7. The key is the game's own and is not in this repository (2026-12-27): the tool
+  reads it from `out/datax.key`, which is never committed.
 - **Inside:** EA chunked streams. "chunkzip" is raw deflate (shader.big, shaderboot.big); "chunklzx" is XMemCompress
   LZX with a window of 2^17 (115 inis and Lua scripts; tools/xmem_lzx.py). splash.fsh is "chunkref", not read yet.
 - **Result:** `python -I tools/wc14_datax.py <game>/datax.big --out out/datax` gives 312 files in about 6 s, nested BIGs

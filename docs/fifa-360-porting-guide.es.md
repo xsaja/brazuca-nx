@@ -137,7 +137,8 @@ Durante un partido, los tres núcleos del juego están casi llenos. Por eso las 
 
 - De `data0.big` a `data7.big`: archivos BIG4 de EA, legibles tal cual.
 - `datax.big`: los shaders, los scripts de Lua del dibujo y los ajustes. Es el único cifrado;
-  [tools/wc14_datax.py](../tools/wc14_datax.py) lo abre a partir de tu propia copia del juego.
+  [tools/wc14_datax.py](../tools/wc14_datax.py) lo abre a partir de tu propia copia del juego, si tienes su clave: es del juego y
+  aquí no se incluye. Se puede compilar sin ella, porque una sesión en la PC también recoge los shaders.
 - Un archivo por idioma para la narración (592 MB el de inglés).
 - Vídeos en VP6, no en WMV: los arreglos hechos para juegos con WMV no sirven.
 - Dos módulos de código aparte (`.xex.dll`), que se cargan con el juego en marcha.
@@ -162,7 +163,7 @@ Anota estas seis cosas el primer día. Cada una nos ahorró o nos costó días.
    del NRO.
 6. **Dónde están los shaders.** En este juego no hay ninguno en el ejecutable: `tools/renut_shader_dump.py` encuentra 0. Los 455 (154 de
    vértices y 301 de píxeles) están dentro de `datax.big`, y los 455 que capturamos jugando eran los mismos. Leerlos del archivo
-   ahorra las sesiones de captura.
+   ahorra las sesiones de captura, pero necesita su clave; esas sesiones, no.
 
 Dos cosas más antes de calcular el espacio: el juego crea en su unidad de caché un archivo de repeticiones de **1 GB** en el primer
 arranque, y en la microSD ocupa un gigabyte de verdad. Los archivos del disco son 5,6 GB.

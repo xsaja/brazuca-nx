@@ -5,7 +5,10 @@ datax.big is an EA BIG4 archive whose entries are each wrapped in "EASF" (found 
 "datax.big and EASF"):
   - a 48-byte header: "EASF", u32 plaintext size (big-endian), an 8-byte key id ("datax   "), then the SHA-256 of
     the first 32 plaintext bytes (the game checks it);
-  - then AES-128-CBC from byte 48, the IV being the key itself, PKCS#7 padding. The key is the game's (not published).
+  - then AES-128-CBC from byte 48, the IV being the key itself, PKCS#7 padding. The key is the game's, so it is not in
+    this repository: put it, as 32 hexadecimal digits, in out/datax.key (never committed), or give --key-file. Without
+    it --list still works. The port does not need this tool to be built: a run of the PC build collects the shaders
+    (docs/building.md).
 The plaintext is usually an EA chunked stream: "chunkzip" (raw deflate chunks, type 1) or "chunklzx" (XMemCompress
 LZX chunks, type 3, window 2^17; tools/xmem_lzx.py). Its header is 0x28 bytes {magic, u32 version, u32 total, u32 chunk
 size, u32 count, u32 alignment}; each chunk's 8 bytes {u32 size, u32 type} sit right before its 16-aligned data.
@@ -110,8 +113,17 @@ def big_entries(data):
 
 
 # --- EASF ------------------------------------------------------------------------------------------------------------
-KEYS = {}  # the game's key, not published
+KEY_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'out', 'datax.key')
+KEYS = {}
 _round_keys = {}
+
+
+def load_key(path):
+    with open(path, encoding='ascii') as f:
+        key = bytes.fromhex(f.read().strip())
+    if len(key) != 16:
+        raise ValueError('%s: 32 hexadecimal digits expected' % path)
+    KEYS[b'datax   '] = key
 
 
 def easf_decrypt(e):
@@ -120,7 +132,7 @@ def easf_decrypt(e):
     size = struct.unpack_from('>I', e, 4)[0]
     kid = bytes(e[8:16])
     if kid not in KEYS:
-        raise ValueError('EASF: unknown key id %r' % kid)
+        raise ValueError('EASF: no key for id %r' % kid)
     key = KEYS[kid]
     rk = _round_keys.setdefault(kid, expand(key))
     body = e[48:]
@@ -187,6 +199,7 @@ def main():
     ap.add_argument('archive')
     ap.add_argument('--out')
     ap.add_argument('--list', action='store_true')
+    ap.add_argument('--key-file', default=KEY_FILE)
     a = ap.parse_args()
     data = open(a.archive, 'rb').read()
     if a.list or not a.out:
@@ -194,6 +207,9 @@ def main():
             raw = data[off:off + size]
             print('%9d %s %s' % (size, 'EASF' if raw[:4] == b'EASF' else 'raw ', name))
         return
+    if not os.path.exists(a.key_file):
+        sys.exit('no key: %s is missing (see the top of this file)' % a.key_file)
+    load_key(a.key_file)
     log = []
     n = extract(data, a.out, '', log)
     for line in log:

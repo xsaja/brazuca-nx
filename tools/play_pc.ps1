@@ -6,8 +6,9 @@
 #   immediate readback of the kit composite only (the shirts' colours); invalid fetch constants allowed.
 # The controller: SDL (the PC default input backend), any XInput, PlayStation or SDL-known pad; plug it in first.
 #   powershell -ExecutionPolicy Bypass -File tools/play_pc.ps1 [-Fullscreen] [-Extra "..."]
-param([switch]$Fullscreen, [string]$Extra = "", [string]$Game = "S:/Proyectos/2014 FIFA World Cup Brazil/game")
+param([switch]$Fullscreen, [string]$Extra = "", [string]$Game = "")
 $root = Split-Path -Parent $PSScriptRoot
+if (-not $Game) { $Game = "$root/app/assets" }  # the extracted disc (docs/building.md)
 $dir = Join-Path $root "app\out\pc"
 $exe = Join-Path $dir "renut.exe"
 $logs = Join-Path $root "out\pc_runs\play"

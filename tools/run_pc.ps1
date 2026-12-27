@@ -10,8 +10,9 @@
 # (a fresh profile: an empty folder); -License N passes --license_mask=N (an XBLA game: 1 the full game, 0 the
 # trial; the SDK's default is 0). Not given: not passed.
 param([int]$Seconds = 90, [string]$Name = "run", [int]$Every = 15, [string]$Extra = "", [switch]$Visible,
-      [string]$Game = "S:/Proyectos/2014 FIFA World Cup Brazil/game", [int]$License = -1, [string]$UserData = "")
+      [string]$Game = "", [int]$License = -1, [string]$UserData = "")
 $root = Split-Path -Parent $PSScriptRoot
+if (-not $Game) { $Game = "$root/app/assets" }  # the extracted disc (docs/building.md)
 $dir = Join-Path $root "app\out\pc"
 $exe = Join-Path $dir "renut.exe"
 $logs = Join-Path $root "out\pc_runs\$Name"

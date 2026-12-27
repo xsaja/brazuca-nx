@@ -1,7 +1,8 @@
 # wc14-nx (2026-12-26; docs/wc14-notes.md, run 63): who has core 3, by the rex_profile.log of the console runs
 # core 3 of runs 57-63: ours, idle, and what is left (Horizon and what the user's console runs beside the game)
-import re,statistics as st,glob,os
-P='logs/'
+#   python tools/wc14_core3_share.py <the folder with a folder of logs for each run>
+import re,statistics as st,glob,os,sys
+P=sys.argv[1].replace(os.sep,'/').rstrip('/')+'/'
 for n in ('51','52','54','56','57','58','59','60','62','63','64','66','67'):
     c=[P+n+'/rex_profile.log']+glob.glob(P+n+'/logs/rex/rex_profile.log')+glob.glob(P+n+'/**/rex_profile.log',recursive=True); c=[x for x in c if os.path.exists(x)]
     if not c: continue

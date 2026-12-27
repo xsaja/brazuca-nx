@@ -4,8 +4,9 @@
 # thread's backtrace (the generated functions are named sub_XXXXXXXX in the PDB) and stops the process.
 #   powershell -File tools\lldb_trap.ps1 [-Seconds 120] [-Out out\lldb_trap.txt] [-Break InvalidFunctionTrap] [-Extra "--input_script=..."]
 param([int]$Seconds = 120, [string]$Out = "out\lldb_trap.txt", [string]$Break = "InvalidFunctionTrap", [string]$Extra = "",
-      [string]$Game = "S:/Proyectos/2014 FIFA World Cup Brazil/game")
+      [string]$Game = "")
 $root = Split-Path -Parent $PSScriptRoot
+if (-not $Game) { $Game = "$root/app/assets" }  # the extracted disc (docs/building.md)
 $lldb = "D:\sonic transformed\_tools\llvm\bin\lldb.exe"
 $dir = Join-Path $root "app\out\pc"
 $outPath = Join-Path $root $Out

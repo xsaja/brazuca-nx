@@ -5,9 +5,10 @@
 #   powershell -File tools\hang_dump.ps1 -Seconds 330 -Name hang1 [-Gap 25] [-Extra "--input_script=..."] [-Visible]
 # Port 610 (kanelynch-nx, 2026-12-05): -Lldb (another LLVM's lldb.exe) and -Update (a title update's folder, as run_pc.ps1's).
 param([int]$Seconds = 300, [string]$Name = "hang", [int]$Every = 15, [int]$Gap = 25, [string]$Extra = "", [switch]$Visible,
-      [string]$Game = "S:/Proyectos/2014 FIFA World Cup Brazil/game", [string]$Update = "",
+      [string]$Game = "", [string]$Update = "",
       [string]$Lldb = "D:\sonic transformed\_tools\llvm\bin\lldb.exe")
 $root = Split-Path -Parent $PSScriptRoot
+if (-not $Game) { $Game = "$root/app/assets" }  # the extracted disc (docs/building.md)
 $dir = Join-Path $root "app\out\pc"
 $exe = Join-Path $dir "renut.exe"
 $lldb = $Lldb

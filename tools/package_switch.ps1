@@ -15,7 +15,7 @@
 # code). katamari-nx (2026-10-31, the user's request, for their own SD card): -GameRoot copies the extracted disc into
 # game_root and -Dlc the DLC packages into dlc (installed at the first start). Never into git, never uploaded.
 #   powershell -File tools/package_switch.ps1 -Name pgo_lto [-Build app\out\switch-pgo-use] [-Notes <file>]
-#       [-GameRoot S:\Proyectos\2014 FIFA World Cup Brazil\game] [-Dlc S:\Proyectos\2014 FIFA World Cup Brazil\dlc] [-Guard app\out\switch-guard]
+#       [-GameRoot <the extracted disc>] [-Dlc <a dlc folder>] [-Guard app\out\switch-guard]
 # -Guard (pokersmash-nx, 2026-11-25): the guard NRO of tools/build_switch_guard.bat beside the everyday one, for a
 # console guard run of the copies (the console is the only place their own ARM code is checked on hardware).
 param([string]$Name = "package", [string]$Build = "app\out\switch", [string]$Notes = "", [string]$GameRoot = "",

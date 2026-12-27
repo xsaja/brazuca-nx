@@ -136,7 +136,8 @@ The three game cores are nearly full during a match. That is why priorities matt
 
 - `data0.big` to `data7.big`: EA BIG4 archives, readable as they are.
 - `datax.big`: the shaders, the renderer's Lua scripts and the settings. The only encrypted archive;
-  [tools/wc14_datax.py](../tools/wc14_datax.py) unpacks it from your own copy of the game.
+  [tools/wc14_datax.py](../tools/wc14_datax.py) unpacks it from your own copy of the game, if you have its key: that
+  is the game's and is not included here. You can build without it, since a run on the PC collects the shaders too.
 - One archive a language for the commentary (592 MB for English).
 - Movies in VP6, not WMV: fixes made for WMV games do not apply.
 - Two extra code modules (`.xex.dll`), loaded while the game runs.
@@ -160,7 +161,7 @@ Write down these six things on the first day. Each one saved or cost us days.
 5. **Extra modules.** The Switch cannot load a DLL at run time. Each one needs its own code generation and is linked into the NRO.
 6. **Where the shaders are.** In this game there are none in the executable: `tools/renut_shader_dump.py` finds 0. All 455 (154
    vertex, 301 pixel) are inside `datax.big`, and the 455 that play sessions captured were the same. Reading them from the archive
-   saves the capture runs.
+   saves the capture runs, but needs its key; the runs do not.
 
 Two more things to know before planning space: the game makes a **1 GB** replay file on its cache drive at the first start, and it
 is a real gigabyte on the SD card. The disc's files are 5.6 GB.

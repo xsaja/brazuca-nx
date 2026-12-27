@@ -1,7 +1,7 @@
 # wc14-nx (2026-12-26): the generated calls that go past a REX_HOOK_RAW of app/src (none may be left before a build; docs/wc14-notes.md).
 import re,glob,os
 from concurrent.futures import ThreadPoolExecutor
-R='S:/Proyectos/wc14-nx/app/'
+R=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),'app','').replace(os.sep,'/')
 def rd(p): return p,open(p,encoding='utf-8',errors='replace').read()
 src=[p for e in('cpp','h') for p in glob.glob(R+'src/**/*.'+e,recursive=True)]
 hk=set()

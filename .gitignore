@@ -55,3 +55,6 @@ app/generated*_base/
 
 # The Switch prompts drawn over the pictures of the user's own copy of the game (tools/wc14_button_art.py --write)
 app/src/wc14_button_art.inc
+
+# Local PGO profiles of the numbered builds
+pgo-inplace-*/
