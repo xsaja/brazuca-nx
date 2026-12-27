@@ -1214,7 +1214,59 @@ save next to nothing, but for one. What did turn up is that natives we already h
   91.5 %), and the census call that every repeated block made with the census off (~356,000 a second) is gone.
 - **On the PC (TU1, a real match to the 9th minute, no guard):** 30.1 steps of 30, no crash, 300,000 searches in the native and one left to the
   original. The guard of the PC switches sub_82F63E40 off for r4, a register its callers do not read. The calls inside the copies are the
-  Switch's only: run 67 is their first. Built 2026-12-27 (pgo-inplace-67, 144,967,877 bytes); not played yet.
+  Switch's only: run 67 is their first. Built 2026-12-27 (pgo-inplace-67, 144,967,877 bytes); played the same day, below.
+
+### Run 67 on the console (2026-12-27, handheld, 23 minutes): 29.3 of 30, and the short cuts in the sound
+
+29.31 steps a second of 30 and 59.5 fps, in a heavier match than run 66's (29.51). The user: a good deal better again. Six moments of slight
+slowness, and short cuts in the sound: 37 silent gaps (79 blocks) in 134 windows of the profile, for run 66's 4.
+
+- **What fills cores 0 to 2 while the main thread waits.** The match's jobs were traced on the PC (`WC14_JOB_TRACE=<file>:<second>`,
+  wc14_job_trace.cpp; 8,630 steps): 178 to 210 jobs a step, the median 3 us, the mean 90. On the PC the main thread waits for them 0.5 ms a
+  step; on the console 5.3. A model that replays those steps on three cores gives the console's own numbers (29.5 and 28.8 steps; 5.1 ms
+  of wait), so nothing is wrong with how it waits: the workers have no core. In the model none of these helps: the workers raised while the main
+  thread waits, a look before they sleep, the main thread spinning first, workers tied to a core. Only work taken off the three cores does: a
+  quarter of the sound +0.4 steps a second, half of it +0.7.
+- **The short cuts are ours, since build 66.** XAudio's two mixer threads (8396BE50, 8396BEB0) take three waits a round, 187.5 rounds a second:
+  the profile's "woken by signal" should read 562.5. It falls short when a round is lost, that is, when the mixer was not done 5.3 ms
+  later, and the callback then hands over an empty block. Rounds lost in a window of 10 s of the match (the system's own load on core 3 in
+  brackets):
+
+  | Builds | Render command stage | Rounds lost | Silent blocks |
+  |---|---|---|---|
+  | 57 to 64 | 0x2E, behind the mixers (0x2D) | 1.0 to 1.8 (51 to 54 %; 1.5 at 60 to 70 %) | 0.01 to 0.8 |
+  | 66 | 0x2B, ahead of them | 2.3 (54 %) | 0.04 |
+  | 67 | 0x2B, ahead of them | 6.4 (63 %; 6.6 at 60 to 70 %) | 0.9 |
+
+  With the stage behind, the system's load made no difference; with it ahead, both together do. Discarded: the game's own sound thread (a block
+  takes it 1.3 ms, the same with and without gaps), the disk (no request without data), the decoder's longest waits (as long in run 66).
+- **Not a cause: the frame limiters.** The model asked for their last stretch to be shorter, taken to be 400 us. It is 100 already at a raised
+  priority (~155 yields a wait, both limiters): nothing to gain there. `renut_limiter_spin_hint` belongs to a file this port does not build.
+
+### Build 68: the sound ahead of the image again, fewer idle looks, and a Switch's buttons
+
+- **Priorities (toml):** Audio Worker and both mixers at 0x2A, the output thread's: none of the four takes the core from another in the middle of a
+  mix, and the stage (0x2B) and most of the system's load are behind them. They are 4 points of core 3 in all.
+- **`banjo_deko3d_command_stage_poll_rest_us` = 400 (0: as before):** the stage looked for work ~2,900 times a second. After 400 us with none it
+  sleeps until the next hand-over; one wake a rest. What it frees on core 3 goes to the sound's share (wc14_core_balance).
+- **`thread_alertable_slice_ms` 8 -> 50:** 18 threads of the game that wait alertable for ever woke every 8 ms to look for a callback, 2,265 times a
+  second, on cores 0 to 2 (~0.1 % of a core each). A callback wakes the wait by itself (the flag is set before the notify, under the
+  condition's mutex); the look is a net.
+- **The Switch's buttons** (`wc14_switch_buttons`; wc14_button_art.cpp, `tools/wc14_button_art.py`; after JohnJames29's NX Controller Integration
+  Guide): 53 pictures of the prompts, the pad of the side selection and the pads of the settings, drawn over the user's own copy of the game and
+  written into each texture as it is loaded (sub_836DB1E0). The table `app/src/wc14_button_art.inc` is made from the game's files, so it is not in
+  git; without it the disc's pictures stay. A B X Y keep their letters, where the guide goes by position: the user's choice
+  (`input_xbox_layout = false`, 2026-12-07), and the prompts say the letter that is pressed.
+- **The console's controllers screen:** a row of the port's menu, "Controllers", and by itself the first time the side selection opens on a
+  television or a table (`wc14_controllers_on_sides`). Not from L+R+ZR any more, which a match uses at once (`input_lr_zr_controllers`).
+  The press that closes it does not reach the game.
+- **Checked on the PC:** the prompts in the menus, the side selection, the country selection and a skill game's page; the side selection's pad is
+  loaded when that screen opens, not before. **Not checked on hardware:** the controllers screen, single Joy-Con, a second player.
+- **The rest of the stage** cannot run in a match on the PC (no such stage there): `tools/tests/stage_rest_test.py` takes the wait and the hand-over out
+  of the source and runs them between two threads, 28,000 wakes in 287,000 hand-overs, none lost and all in order.
+- **Built 2026-12-27** on 67's folder and profile (145,291,461 bytes, sha1 f7f0ebe3; `out/t/wc14_prueba68.toml`); not played yet. What to look at: "woken by
+  signal" near 562 and the silent gaps near 0 in the match, the naps of "renut stage" well under 2,900 a second, the poll-slice wakes near 360.
+- **Left out:** `input_switch_pairing_plan` (in handheld mode it would make a Pro Controller player 2); "PRESS START" on the title (a text).
 
 ## The black stands: the crowd is a resolve the CPU reads
 
