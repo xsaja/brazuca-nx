@@ -1290,6 +1290,22 @@ No errors, no hang. 29.54 steps a second and 59.6 fps; at the same number of dra
 - Naps of the stage 2,907 -> 479 a second, looks of the idle game threads 1,920 -> 762 (360 expected).
 - The Switch's button pictures loaded; the controllers screen was not opened (handheld), so it stays unchecked, as does a second player.
 
+### Build 68 docked (2026-12-27): it closes at the side selection, twice out of twice
+
+`std::terminate: std::system_error: Function not implemented`, right after "[wc14] controllers screen asked for (side selection)"
+(crash 0xD159; renut_003.log and renut_004.log, `68\dock` in the user's pictures folder). `Wc14OpenControllers` made a std::thread and detached
+it: on the Switch `std::thread::detach()` throws ENOSYS and nothing catches it. On the PC it works, so the PC run did not show it, and in handheld mode the screen does
+not open by itself, so run 68 did not either. The menu's row "Controllers" goes the same way and would close it too. banjo_hot_guest.cpp and
+nfsmw_nativo_sistema.cpp already said so in a comment.
+
+- **With no build:** `wc14_controllers_on_sides = false` (out/t/wc14_prueba68b.toml, with the stage's rest back to 0), and the row not to be used.
+- **Fixed for 69:** no thread. The request leaves its time; the limiter of the game's input thread (sub_82359A38, some 190 calls a second on
+  every screen) asks the SDK for the screen when it comes, and the SDK queues it to the UI thread, as L+R+ZR always did.
+  PC run: asked for at 06:50:59.100, opening at 06:51:00.000, the match goes on. Not built for the Switch yet (the two files alone compile).
+- **Never seen on the user's console:** no log of any run has "controller applet:", L+R+ZR included. So in 69's toml the automatic opening stays off, and
+  the first try is the menu's row, docked; on by default only after that.
+- The other `detach()`s: banjo_hot_guest.cpp's is the PC's alone; audio_system.cpp's belongs to `audio_callback_trace` (0).
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

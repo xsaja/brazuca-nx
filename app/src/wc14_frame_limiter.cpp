@@ -21,6 +21,8 @@
 #include <rex/logging.h>
 #include <rex/ppc/context.h>
 
+#include "wc14_controllers.h"
+
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -65,6 +67,7 @@ std::atomic<uint64_t> g_calls{0}, g_waited{0}, g_late{0};
 }  // namespace
 
 REX_HOOK_RAW(sub_82359A38) {
+  Wc14ControllersTick();
   static const bool on = REXCVAR_GET(wc14_frame_limiter_host_wait);
   const int32_t rate = ctx.r4.s32;
   if (!on || rate <= 0) {
