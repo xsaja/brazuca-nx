@@ -1408,6 +1408,9 @@ pauses of the run before did not come back, and there was no dock change in this
   warning but one portrait the disc does not have (`heads\p....dds`). At `warn` the log has neither the match's speed nor the
   sound's figures: **what the stereo mix gives in a clean install is still not measured.** The user noticed no slow stretch and no cut in the sound. 3 new shaders and 16,824 bytes of pipelines at the
   end of the files: `out/t/ftp72c` (1,237 shaders, the index still at 1,234 until one more start) replaces `ftp72b` for the release.
+- **Build 73 (2026-12-27 14:37, still 1.0.0): 72 plus the stereo mix on by default (2dfe61a3), nothing else.** Profile `pgo-inplace-67`, 28 minutes,
+  145,392,941 bytes, sha1 3e9825d6. In the desktop folder with the shader files of 72c. Not played yet; before publishing: one start on the console
+  (the index then covers the 1,237 shaders), its three files copied back, the installer's `release/` made again with this NRO.
 
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
 - The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are
