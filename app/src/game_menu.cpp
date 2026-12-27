@@ -728,7 +728,8 @@ std::vector<Setting> MakeSettings(const std::string& file) {
       opacity.push_back(C(std::to_string(p) + " %", std::to_string(p), std::to_string(p)));
     add(T_MENUOPACITY, "menu_background_opacity", false, std::move(opacity), 8, Tr(H_MENUOPACITY));  // 80 %
   }
-  // wc14-nx (2026-12-25, the user): the game's sound mixed in stereo (wc14_audio_stereo, cpu/wc14_audio_calls.cpp; off). The voices are
+  // wc14-nx (2026-12-25, the user): the game's sound mixed in stereo (wc14_audio_stereo, cpu/wc14_audio_calls.cpp; on in
+  // wc14_switch_defaults.toml since 2026-12-27, and default_choice must say the same or "Off" is not kept). The voices are
   // made when the game starts, so it is taken at the next start. The game speaks English and Spanish: so does the row.
   if (rex::cvar::GetFlagInfo("wc14_audio_stereo")) {
     const bool spanish = g_lang == 4;  // kMenuLanguageKeys
@@ -740,7 +741,7 @@ std::vector<Setting> MakeSettings(const std::string& file) {
                      : "The game mixes its sound in 2 channels from the start instead of 6 folded into 2 at the end. Less work for the "
                        "processor, nearly the same sound. Applies when the game is started again.";
     x.choices = {C(Tr(C_OFF), "false", "false"), C(Tr(C_ON), "true", "true")};
-    x.default_choice = 0;
+    x.default_choice = 1;
     x.restart = true;
     s.push_back(std::move(x));
   }

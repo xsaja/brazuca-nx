@@ -1401,7 +1401,8 @@ pauses of the run before did not come back, and there was no dock change in this
 - How much of the slowness that is: the wait at equal work is 0.30 +- 0.12 ms longer (`out/t/slow72.py`); whether Main's extra 1.05 ms of work comes from it too (six channels
   push more out of the shared cache) or from another match is not known. The slow second at a crowd in the box is there with stereo too (69: 23.1 at 35:38), only rarer.
 - Short silences by the profiler: 7 in 5 windows of 131 (13:01:37, 13:10:18, 13:12:22, 13:16:40, 13:20:59); 69: 0.
-- To decide by the user: stereo on by default. The console's three shader files, whole, the index with all 1,234: `out/t/ftp72b`, for the release.
+- **Decided by the user (2026-12-27): stereo on by default**, in the code for build 73 (not built): `wc14_switch_defaults.toml` and the menu row's default (with the old one "Off"
+  would not have been kept). The user's console has it in its toml already, the log back at `warn`. The console's three shader files, whole, the index with all 1,234: `out/t/ftp72b`, for the release.
 
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
 - The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are

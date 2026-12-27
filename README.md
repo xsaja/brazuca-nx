@@ -62,7 +62,7 @@ Everything in the menu is saved in `brazuca.toml`. The ones worth knowing:
 | `frame_cap` | `"Auto"` (default): 60 frames a second in play, 30 in the scenes the game itself runs at 30. Also `"60"`, `"30"`, `"Off"` |
 | `msaa_level` | Edge smoothing: 1 (off, default), 2 or 4 samples |
 | `wc14_handheld_ram_1600` | Handheld: the memory at 1600 MHz, one of the console's own modes, so the match runs closer to full speed. On by default; it uses more battery |
-| `wc14_audio_stereo` | The sound mixed in two channels from the start: less work, nearly the same sound. Off by default |
+| `wc14_audio_stereo` | The sound mixed in two channels from the start: less work, nearly the same sound. On by default (the menu's "Stereo sound mix"); off: the game's own six channels |
 | `wc14_unlock_...` | What the game keeps locked, one switch for each kind: the match phases of Kick Off (a final), classic kits, the World Teams, balls, campaigns, goal celebrations. Off by default; nothing is written in your save |
 | `log_level` | `"warn"` (default) writes only what goes wrong. `"info"` (**Log: Full** in the menu) writes everything a report needs |
 | `input_xbox_layout` | `true`: face buttons by position, as on the Xbox 360 pad |

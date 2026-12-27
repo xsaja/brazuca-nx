@@ -262,7 +262,9 @@ wc14_front_end_core3 = true
 # always leaves 6 % idle and gives it back by itself). In turns of a minute: 29.5 steps a second against 28.8, no late sound.
 wc14_core_balance = true
 # wc14-nx (2026-12-25, the user): true: the game mixes its sound in 2 channels from the start (cpu/wc14_stereo_plan.h). Not bit for bit.
-wc14_audio_stereo = false
+# brazuca-nx (2026-12-27, the user): on from build 73. The console plays 2 channels in any case; the match was measured with it from run 61 to 71,
+# and a clean install without it gave the sound 17 to 21 points of the match's cores instead of 13 (run 72b). The menu's row turns it off.
+wc14_audio_stereo = true
 
 # 2026-12-27, before release 1.0.0: what runs 14 to 70 settled and only the test console's toml had (docs/wc14-notes.md says which run
 # settled each). A player's fresh file has none of them: without this block a new install ran without these natives, thread
