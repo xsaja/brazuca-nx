@@ -1360,8 +1360,17 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
 
 ### Name, title and icon (2026-12-27, the user's choice)
 - Title under the icon: `RENUT_GAME_TITLE` = "2014 FIFA World Cup Brazil"; icon: `tools/switch/icon/brazuca_icon.jpg` (256x256, from the user's `icon.jpg`). In the next build.
-- The project becomes `brazuca-nx` (as jabulani-nx for 2010), not done yet. What the player sees and would change: the SD folder, the NRO's name, `wc14.toml` (`renut_app.h`, `REX_SWITCH_TOML_NAME`),
-  `REX_SWITCH_FALLBACK_EXE`, the build stamp, `tools/package_switch.ps1`, the README (still the base's own). What stays: the `wc14_*` keys and sources, and this PC's folder (the build cache holds its path).
+- **The project is `brazuca-nx` from now on** (as jabulani-nx for 2010), on GitHub too; nothing has been published. Changed: `brazuca.toml` (`renut_app.h` PlayerConfigPath: a folder with only `wc14.toml` gets it
+  copied once, the old file stays; tried on the PC in four cases), `REX_SWITCH_TOML_NAME`, `REX_SWITCH_FALLBACK_EXE` = `/switch/brazuca-nx/brazuca-nx.nro`, the build stamp, `tools/package_switch.ps1`,
+  `dist/switch/brazuca-nx`, the README (the base's is `docs/base-readme.md`). Kept: the `wc14_*` keys and sources, and this PC's folder (the build cache holds its path).
+- Everything else is found beside the NRO, so the SD's folder can be renamed and keeps its saves. The forwarder holds the old path: it has to be made again.
+
+### What a new player gets (2026-12-27, for the release)
+- 35 settings that the runs settled were only in the test console's toml: a fresh install had none of them (no hand-written natives, no sound thread priorities, no job wake, and the texture dump on: `wc14_writeback_dump`'s
+  own default is 16). They are in `app/wc14_switch_defaults.toml` now. What still differs from the user's own file is choice or test only: MSAA, stereo, the MAKO filter, unlocks, logs, the sound watch.
+- `wc14_handheld_ram_1600` on by default (run 70). Started docked, the same profile is now asked for the handheld mode too (`switch_apm.cpp`; apm keeps one configuration a mode): before, a game started docked and then undocked
+  stayed at GPU 307.2 / memory 1331.2. Not tried on the console yet: look for "asked for the handheld mode -> 0x0" in rex_stderr.log.
+- `app/wc14_switch.toml` (the player's first file) says `frame_cap = "Auto"`. Its `user_language = 1` does nothing: `language` (default "System", the console's own) goes first. To replace by `language` before the release.
 
 ### Build 70 (2026-12-27, a6e5f877, sha1 c471935a): the Unlocks tab
 

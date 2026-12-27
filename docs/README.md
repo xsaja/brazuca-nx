@@ -1,7 +1,7 @@
 # The base's documentation
 
-The pages in this folder: where to start, what each page is, and how they are kept. The [repository's README](../README.md)
-is the summary of the base itself.
+The pages in this folder: where to start, what each page is, and how they are kept. The [base's README](base-readme.md)
+is the summary of the base itself; the [repository's README](../README.md) is brazuca-nx's, and [wc14-notes.md](wc14-notes.md) its notes.
 
 The base builds Beautiful Katamari as checked in, so the names and numbers in these pages are Katamari's unless a page
 says otherwise. A new port's differ wherever they name the game: its manifest, its shader finder, its tomls.
