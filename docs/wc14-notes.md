@@ -1388,6 +1388,21 @@ it: MSAA 2x, MAKO. 9 shaders and about 98 pipelines were made on the way (`out/t
 three shader files again for the release** (after one more start, so the index covers them). The Squads / Assets were not in that
 folder yet (added to it at 12:25, after the copy): the first start of a clean install with them is still to be seen.
 
+**72 again, log at info, with the Squads / Assets (2026-12-27, 12:59 to 13:21, docked, a whole match; `FWC 14/72b`):** the game listed
+and opened both packages at 12:59:47. No error, no hang; the frames over 100 ms are three (178 at most) and none of a second: the two
+pauses of the run before did not come back, and there was no dock change in this one.
+- **Match speed** (`out/t/cmp72.py`, the same filter; 69 was docked too): **29.74 +- 0.06 steps/s, 69 = 29.96 +- 0.03.** Windows under 29: 5
+  of 58 for 0 of 65; steps over 33 ms 16 % for 8. Main's own work a step 24.4 ms for 23.3, its wait for a core 4.1 for 3.3. Frames, draws and GPU the same.
+- **The user's slow stretch at 89' ("a low pass across the goal area")**: 13:20:06 to 13:20:16, the worst of the match: 28.5, its slowest second 21.3, a step 32.2 ms (26.7 of work), the
+  picture at 60. (Their clock is 6 minutes ahead of the console's: 1:27 is 13:21.)
+- **A clean install has the stereo mix OFF, and every session from 61 to 71 had it ON** (the user's toml). With six channels a block of sound costs 1.42 ms for
+  1.20, core 3 takes fewer of them (36 % for 43), and **the sound takes 17.1 points of the match's cores for 12.7; 18.8, 18.6, 20.9 and 21.3
+  from 13:15 to 13:19**, the end of the match, when 69 never went over 16.5. The Switch plays two channels in any case (audout).
+- How much of the slowness that is: the wait at equal work is 0.30 +- 0.12 ms longer (`out/t/slow72.py`); whether Main's extra 1.05 ms of work comes from it too (six channels
+  push more out of the shared cache) or from another match is not known. The slow second at a crowd in the box is there with stereo too (69: 23.1 at 35:38), only rarer.
+- Short silences by the profiler: 7 in 5 windows of 131 (13:01:37, 13:10:18, 13:12:22, 13:16:40, 13:20:59); 69: 0.
+- To decide by the user: stereo on by default. The console's three shader files, whole, the index with all 1,234: `out/t/ftp72b`, for the release.
+
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
 - The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are
   deleted at the start. A player with a problem sets Full, makes it happen again and sends the `logs` folder.
