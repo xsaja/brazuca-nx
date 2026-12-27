@@ -13,7 +13,7 @@ The Xbox 360 game *2014 FIFA World Cup Brazil* on the Switch (and the PC as the 
 | Git | local only, no remote; commits with the user's GitHub noreply address | the user: everything local until they say otherwise |
 | Game files | `S:\Proyectos\2014 FIFA World Cup Brazil\game`, extracted from the user's disc image; `app/assets` is a junction to it | never committed (`.gitignore`); no second copy |
 | Internal project name | `renut`, as banjo-nx, katamari-nx and pacman-nx | the base's CMake, post-codegen passes and renderer glue name `renut_*` |
-| NRO name, author, version | `wc14-nx`, xsaja, 0.0.1 | the short name; the base's credits stay in README and THIRD_PARTY_NOTICES |
+| NRO name, author, version | "2014 FIFA World Cup Brazil" (2026-12-27; before: `wc14-nx`), xsaja, 0.0.1 | the short name; the base's credits stay in README and THIRD_PARTY_NOTICES |
 | Renut's D3D hooks | built unregistered (`KATAMARI_RENUT_HOOKS` OFF) | they are bound to Katamari's addresses; the first boots use the SDK's emulated GPU |
 | Register-diet codegen keys | off (`non_volatile_as_local`, `non_argument_as_local`, `elide_lr_stores`) | each needs an audit on this game's code first |
 | MSAA | `msaa_level = 1` | the base's default; the game's own sample count is decided after a comparison |
@@ -1340,7 +1340,30 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
   about 30 steps/s, one silence of 6 ms.
 - What is left slow: 07:58:35 (28.6 steps/s, slowest second 23.1, the half's clock 35:38) and two at the match's load.
 
-### Build 70 (2026-12-27, a6e5f877, sha1 c471935a): the Unlocks tab, not played yet
+### Run 70 on the console (2026-12-27, handheld, `FWC 14/70`): the faster memory brings the match to full speed
+- Same build, same evening, same draws a frame (627 / 632): `renut_009.log` without `wc14_handheld_ram_1600`, `renut_011.log` with it (rex_stderr: "SET 0x92220007 ... memory 1600.0 MHz"), `out/t/cmp70.py`:
+  steps/s 28.91 +- 0.18 -> **29.84 +- 0.09**; windows under 29: 8 of 17 -> 1 of 25; Main's CPU a step 27.14 -> 23.87 ms (-12 %); steps over 33 ms 41 % -> 11 %; fps 59.5 -> 60.0; GPU 14.3 -> 13.1 ms.
+  Short silences told by the sound watch: 6 (16 ms at most) -> 0. No error, no crash in either. What it costs in battery was not measured.
+- Unlocks: all six on from the menu tab (it draws, 6 settings written); a final Argentina - Brazil at the Maracana was played (capture 09:14). No line of the celebrations' hook: not tried yet.
+- Session 69b with four controllers (left and right Joy-Con sideways, two Pro Controllers): all four recognised, in order, two a side. No crash.
+
+### Who skips the walk-in (2026-12-27)
+- `sub_826DB938` looks at two buttons of each of the four pads (their numbers in the pad's block: 29, from `sub_82B84BA0`, and 38); offline ONE press by any pad skips. The vote (`SkipNISVoteEvent`) is
+  only sent with the flag 132 set (online). It only listens while the scene is in its state 2 (or [768] == 4), so an early press is lost.
+- PC, one pad: A during the players' close-up -> the kick-off in under a second. Start: the scenes also changed after it, but whether by it or by themselves was not told apart. Which of 29 / 38 is Start: not known.
+- Console, length of the scene: 123 s with four pads (69b, not skipped), 4 s in the next session with one Pro Controller, 29-125 s in others.
+
+### The gamer profile's question (2026-12-27)
+- "Debes iniciar sesion con un perfil de jugador" comes when Start on the title is pressed on a controller that is not player 1: only user 0 was signed in. Reproduced on the PC (`input_script_p2`).
+- `xam_all_users_signed_in` (tekken6-nx 1.0.1, port 808, in the base but off) is on in `wc14_switch_defaults.toml` from the next build: the PC goes to the main menu, and the side select shows the four pads.
+  A whole match with four pads and the key on was not played: the PC froze (corrected memory errors, WHEA 47, 45 s before).
+
+### Name, title and icon (2026-12-27, the user's choice)
+- Title under the icon: `RENUT_GAME_TITLE` = "2014 FIFA World Cup Brazil"; icon: `tools/switch/icon/brazuca_icon.jpg` (256x256, from the user's `icon.jpg`). In the next build.
+- The project becomes `brazuca-nx` (as jabulani-nx for 2010), not done yet. What the player sees and would change: the SD folder, the NRO's name, `wc14.toml` (`renut_app.h`, `REX_SWITCH_TOML_NAME`),
+  `REX_SWITCH_FALLBACK_EXE`, the build stamp, `tools/package_switch.ps1`, the README (still the base's own). What stays: the `wc14_*` keys and sources, and this PC's folder (the build cache holds its path).
+
+### Build 70 (2026-12-27, a6e5f877, sha1 c471935a): the Unlocks tab
 
 69 plus the unlocks; the same profile (pgo-inplace-67) and generated code but the one call in renut_recomp.219.cpp; 30 minutes, five files compiled. In the linked program the four hooks are the ones called
 (the celebrations' is inlined in 830DFF58). `out/t/wc14_prueba70.toml` = the console's own after run 69 (MSAA 2x, the user's) + the `wc14_unlock_*` keys, off, + `wc14_unlock_log = true`.

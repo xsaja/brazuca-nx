@@ -515,6 +515,8 @@ endif()
 # port sets its own here.
 # wc14-nx (2026-12-05): the short name, not the game's trademarked title (docs/wc14-notes.md, "Decisions").
 set(RENUT_GAME_NAME "wc14-nx")
+# 2026-12-27 (the user: "the game's icon should say the game's official name, not the project's"): the title under the icon.
+set(RENUT_GAME_TITLE "2014 FIFA World Cup Brazil")
 
 # pokersmash-nx (2026-11-25): the number of bulk-copy shards, set here only. tools/localize_native.py reads this line
 # (one app/generated/hot/banjo_hot_bulk_<k>.inc per shard) and each shard k is compiled by src/cpu/banjo_hot_shard_<k>.cpp
@@ -1819,7 +1821,7 @@ if(REXGLUE_PLATFORM_SWITCH)
                      "${CMAKE_CURRENT_SOURCE_DIR}/wc14_switch_defaults.toml"
                      "${CMAKE_CURRENT_SOURCE_DIR}/wc14_switch.toml")
     endif()
-    set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/wc14_icon.jpg")
+    set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/brazuca_icon.jpg")
     set(RENUT_ICON_ARG)
     if(EXISTS "${RENUT_ICON}")
         set(RENUT_ICON_ARG ICON "${RENUT_ICON}")
@@ -1830,7 +1832,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     # index, the DLC read in place and the collection screen's tile fix.
     # 2026-12-14 (the user): version 1.0.3, the same settings as 1.0.2 on the base's ports up to 765, trained anew.
     rexglue_switch_add_nro(renut
-        NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
+        NAME "${RENUT_GAME_TITLE}"  # set once, above
         AUTHOR "xsaja"  # wc14-nx; built on ChanseyIsTheBest's renut_nx_ultimate_base
         VERSION "0.0.1"
         ${RENUT_ICON_ARG})
