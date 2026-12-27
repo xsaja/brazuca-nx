@@ -92,6 +92,7 @@ What the game took from EA's servers is gone with them: online play and *Story o
 | --- | --- |
 | [docs/building.md](docs/building.md) | How to build the PC test build and the Switch NRO |
 | [docs/wc14-notes.md](docs/wc14-notes.md) | This game: its files, the renderer's layout, every finding and what the console measured |
+| [docs/fifa-360-porting-guide.md](docs/fifa-360-porting-guide.md) ([español](docs/fifa-360-porting-guide.es.md)) | For porting another Xbox 360 FIFA: what this port learned, with its figures |
 | [docs/base-readme.md](docs/base-readme.md) | The base this port started from, `renut_nx_ultimate_base` |
 
 The settings and source files keep the prefix `wc14_`, from the project's first name.
