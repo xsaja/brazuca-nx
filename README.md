@@ -41,8 +41,8 @@ unpacked, each goes to `renut/B13EBABEBABEBABE/454109D4/00000001/<name>/<name>`,
 start. The installer page does it.
 
 > [!CAUTION]
-> **Launch it through a forwarder made with [Sphaira](https://github.com/ITotalJustice/sphaira)**, from the HOME menu, so the
-> game gets the memory and the four CPU cores it needs. If you rename the folder or the NRO, make the forwarder again: it
+> **Launch it through a forwarder made with [Sphaira](https://github.com/NaGaa95/sphaira)**, from the HOME menu, with a
+> **39-bit address space** and **4 CPU cores** (Sphaira's defaults are 36-bit and 3), so the game gets what it needs. If you rename the folder or the NRO, make the forwarder again: it
 > keeps the old path.
 
 ## Controls
