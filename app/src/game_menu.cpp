@@ -28,6 +28,7 @@
 
 #include "game_menu_fonts.h"
 #include "renut_engine/gpu/banjo_renut_tuning.h"  // port 540: MsaaPerMode / SmaaPerMode
+#include "wc14_controllers.h"  // wc14-nx (2026-12-27): the console's controllers screen
 #include "game_menu_text.h"  // blur-nx (2026-11-18): the menu's text in the Xbox 360's twelve languages
 #if BANJO_RENUT_RENDERER
 namespace renut::gpu {
@@ -535,6 +536,7 @@ void SplitRow(std::vector<Setting>& s, const std::string& key, bool per_mode, co
   }
 }
 
+constexpr const char* kControllersKey = "#controllers";  // wc14-nx: an action, not a key of the file (IsAction)
 std::vector<Setting> MakeSettings(const std::string& file) {
   std::vector<Setting> s;
   auto add = [&](int label, std::string key, bool restart, std::vector<Choice> choices, int def, std::string help,
@@ -756,6 +758,19 @@ std::vector<Setting> MakeSettings(const std::string& file) {
     x.restart = true;
     s.push_back(std::move(x));
   }
+  // wc14-nx (2026-12-27): the console's controllers screen (wc14_controllers.cpp). The game speaks English and Spanish: so does the row.
+  {
+    const bool spanish = g_lang == 4;
+    Setting x;
+    x.label = spanish ? "Mandos" : "Controllers";
+    x.key = kControllersKey;
+    x.help = spanish ? "Abre la pantalla de mandos de la consola: emparejar mandos, cambiar el orden de los jugadores o repartir los "
+                       "Joy-Con. Este menú se cierra."
+                     : "Opens the console's controllers screen: pair controllers, change the players' order or share the Joy-Con. This "
+                       "menu closes.";
+    x.choices = {C(spanish ? "Abrir" : "Open", "", "")};
+    s.push_back(std::move(x));
+  }
   if (g_game_rows)  // banjo-nx (2026-11-19): the game's own rows (game_menu.h)
     g_game_rows(s, g_lang, file);
   return s;
@@ -787,6 +802,7 @@ const XboxButton kXboxButtons[] = {
     {nullptr, C_DPAD_RIGHT, "right", "RIGHT", "RIGHT"},
 };
 constexpr const char* kResetKey = "#reset";
+bool IsAction(const Setting& s) { return !s.key.empty() && s.key[0] == '#'; }  // a row that does something instead of holding a value
 
 const char* XboxButtonName(const XboxButton& b) { return b.label ? b.label : Tr(b.label_id); }
 
@@ -1077,7 +1093,7 @@ void GameMenuDialog::LoadValues() {
       controls_[p] = MakeControls(p);
   }
   auto load = [&](Setting& s) {
-    if (s.key == kResetKey)
+    if (IsAction(s))
       return;
     // A * setting keeps what was chosen for the next start; the others show what the game runs with now.
     if (loaded_ && (s.restart || s.dirty))
@@ -1107,6 +1123,11 @@ void GameMenuDialog::Change(Setting& s, int step) {
             b.dirty = true;
             Apply(b);
           }
+    return;
+  }
+  if (s.key == kControllersKey) {
+    BeginClose();
+    Wc14OpenControllers(400, "the port's menu");
     return;
   }
   const int n = int(s.choices.size());
@@ -1150,7 +1171,7 @@ void GameMenuDialog::Apply(Setting& s) {
 void GameMenuDialog::Save() {
   std::vector<FileEdit> edits;
   auto collect = [&](Setting& s) {
-    if (!s.dirty || s.key == kResetKey || s.value < 0)
+    if (!s.dirty || IsAction(s) || s.value < 0)
       return;
     s.dirty = false;
     FileEdit e;
@@ -1424,9 +1445,9 @@ void GameMenuDialog::DrawSettingsRows(std::vector<Setting>& rows, bool controls,
     ImGui::InvisibleButton("##row", ImVec2(width, row_height_));
     if (ImGui::IsItemClicked() && state_ == State::kOpen) {
       const float mx = ImGui::GetIO().MousePos.x - p.x;
-      if (s.key != kResetKey && mx >= value_x && mx < value_x + arrow_w)
+      if (!IsAction(s) && mx >= value_x && mx < value_x + arrow_w)
         Change(s, -1);
-      else if (mx >= value_x + value_w - arrow_w || (sel && mx >= value_x) || s.key == kResetKey)
+      else if (mx >= value_x + value_w - arrow_w || (sel && mx >= value_x) || IsAction(s))
         Change(s, +1);
       selected = int(i);
     }
@@ -1455,7 +1476,7 @@ void GameMenuDialog::DrawSettingsRows(std::vector<Setting>& rows, bool controls,
     }
     // The value, between its arrows.
     std::string value;
-    if (s.key == kResetKey) {
+    if (IsAction(s)) {
       value = s.choices[0].label;
     } else if (s.value < 0) {
       value = s.custom;
@@ -1471,7 +1492,7 @@ void GameMenuDialog::DrawSettingsRows(std::vector<Setting>& rows, bool controls,
     const ImVec2 vs = ImGui::CalcTextSize(value.c_str());
     const float vx = p.x + value_x + (value_w - vs.x) * 0.5f;
     dl->AddText(ImVec2(vx, ty), U32(warn ? kWarn : pending ? kPending : (sel ? kAccent : kText)), value.c_str());
-    if (sel && s.key != kResetKey) {
+    if (sel && !IsAction(s)) {
       const float cy = p.y + row_height_ * 0.5f, h = font * 0.32f;
       const float lx = p.x + value_x + arrow_w * 0.35f, rx = p.x + value_x + value_w - arrow_w * 0.35f;
       dl->AddTriangleFilled(ImVec2(lx, cy), ImVec2(lx + h * 1.3f, cy - h), ImVec2(lx + h * 1.3f, cy + h), U32(kAccent));

@@ -52,3 +52,6 @@ pgo-inplace/*
 # wc14-nx (2026-12-22): the code files of the game with title update 1 (a copy), and the tree generated without it
 app/assets_tu1/
 app/generated*_base/
+
+# The Switch prompts drawn over the pictures of the user's own copy of the game (tools/wc14_button_art.py --write)
+app/src/wc14_button_art.inc

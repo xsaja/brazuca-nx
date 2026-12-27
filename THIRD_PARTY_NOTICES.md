@@ -91,6 +91,12 @@ Its WebAssembly shader translator is built from `app/thirdparty/reblue-XenosReco
 this repository (with [Emscripten](https://emscripten.org): MIT and the University of Illinois/NCSA license); its other
 components are listed in its `NOTICES.md`.
 
+## The Switch prompts
+
+`tools/dxt5.py` is the DXT5 encoder of the [NX Controller Integration Guide](https://github.com/JohnJames29/NX-Controller-Integration-Guide)
+(BSD-3-Clause, `app/nx_prompts/dxt5_LICENSE.txt`). The pictures in `app/nx_prompts/` are CC0: Kenney's Input Prompts and the guide's
+controller without its logo; where each comes from is in that folder's `README.md`.
+
 ## Trademarks
 
 Beautiful Katamari is a trademark of Bandai Namco Entertainment; the icon (`tools/switch/icon/katamari_icon.jpg`,

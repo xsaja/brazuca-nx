@@ -144,6 +144,8 @@ Windows, LLVM clang and the VS Build Tools for the PC build; devkitA64, libnx an
   [feedingfrenzy-nx](https://github.com/ChanseyIsTheBest/feedingfrenzy-nx), the Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
   All-Stars Racing Transformed, Blur and Feeding Frenzy 2 ports, [dishonored-nx](https://github.com/cznn999/dishonored-nx)
   (cznn999), mk9-nx (Thorhax), ds3-nx (VasilkovND) and LostOdysseyRecomp.
+- **[JohnJames29](https://github.com/JohnJames29/NX-Controller-Integration-Guide)** — the NX Controller Integration Guide (the Switch prompts and
+  when the controllers screen opens; its DXT5 encoder), and **[Kenney](https://www.kenney.nl)** — Input Prompts (CC0).
 - The other libraries listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Legal

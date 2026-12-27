@@ -615,6 +615,9 @@ set(RENUT_SOURCES
     src/wc14_match_speed.cpp
     src/wc14_replay_wait.cpp  # wc14-nx (2026-12-25): run 61's hang
     src/wc14_job_wake.cpp  # wc14-nx (2026-12-25): a job's end wakes who waits for it
+    src/wc14_job_trace.cpp  # wc14-nx (2026-12-27): what a step is made of (the PC build's diagnostic)
+    src/wc14_button_art.cpp  # wc14-nx (2026-12-27): the button pictures of a Switch controller
+    src/wc14_controllers.cpp  # wc14-nx (2026-12-27): when the console's controllers screen opens
     src/wc14_late_step.cpp  # wc14-nx (2026-12-25): the steps the input thread forgets
     src/wc14_core_balance.cpp  # wc14-nx (2026-12-26): part of the sound to core 3 while it has room
     src/profiler/banjo_pc_profiler.cpp

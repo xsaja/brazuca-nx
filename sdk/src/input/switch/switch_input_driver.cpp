@@ -555,10 +555,18 @@ namespace {
 std::atomic<SwitchInputDriver*> g_rex_switch_input_driver{nullptr};
 // Port 695: input_switch_latch_presses's counts (the log, every 10 s at most).
 std::atomic<uint64_t> g_latched_taps{0}, g_latched_flicks{0};
+// wc14-nx (2026-12-27): when the controller applet last closed without the pairing plan (the plan has its own); each slot then lets no
+// face button through until all are let go, so the press that closed the applet does not act in the game.
+std::atomic<int64_t> g_applet_closed_ns{0};
 }  // namespace
 extern "C" void rex_input_show_controller_applet() {
   if (SwitchInputDriver* driver = g_rex_switch_input_driver.load(std::memory_order_acquire))
     driver->RequestControllerApplet();
+}
+// wc14-nx (2026-12-27): played in handheld mode (not docked, the console's own controls attached).
+extern "C" bool rex_input_switch_in_handheld() {
+  if (appletGetOperationMode() != AppletOperationMode_Handheld) return false;
+  return (hidGetNpadStyleSet(HidNpadIdType_Handheld) & HidNpadStyleTag_NpadHandheld) != 0;
 }
 static_assert(rex::input::switchpad::kNoNumber == rex::input::DeviceInfo::kNoPlayerNumber);  // port 806
 
@@ -587,6 +595,7 @@ struct SwitchInputDriver::Slot {
   // Port 694 (input_switch_pairing_plan): after the controller applet closed, the face buttons, PLUS, MINUS, ZL and ZR
   // do not reach the game until all are let go (the applet's own presses must not become the game's).
   bool wait_applet_release = false;
+  int64_t applet_closed_seen = 0;  // wc14-nx: g_applet_closed_ns as this slot last saw it
 
   X_INPUT_STATE state{};
   bool state_changed = false;
@@ -1252,6 +1261,11 @@ void SwitchInputDriver::Poll(size_t index) {
   uint64_t held = padGetButtons(&slot.pad);
   HidAnalogStickState left = padGetStickPos(&slot.pad, 0);
   HidAnalogStickState right = padGetStickPos(&slot.pad, 1);
+  if (const int64_t closed = g_applet_closed_ns.load(std::memory_order_acquire); closed != slot.applet_closed_seen) {
+    slot.applet_closed_seen = closed;
+    slot.wait_applet_release = true;
+    neutral_until_ns_ = std::max<int64_t>(neutral_until_ns_, closed + 250000000);
+  }
   if (slot.wait_applet_release) {  // port 694: see Slot::wait_applet_release
     constexpr uint64_t kGateButtons = HidNpadButton_A | HidNpadButton_B | HidNpadButton_X | HidNpadButton_Y |
                                       HidNpadButton_Plus | HidNpadButton_Minus | HidNpadButton_ZL | HidNpadButton_ZR;
@@ -1731,6 +1745,10 @@ void SwitchInputDriver::ShowControllerApplet(bool prefer_multiplayer, bool mutex
     } else {
       REXLOG_INFO("controller applet: {} player(s), selected npad {}", int(info.player_count), int(info.selected_id));
     }
+    g_applet_closed_ns.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                 std::chrono::steady_clock::now().time_since_epoch())
+                                 .count(),
+                             std::memory_order_release);
     applet_busy_.store(false, std::memory_order_release);
     return;
   }
