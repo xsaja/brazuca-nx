@@ -75,6 +75,14 @@ REXCVAR_DEFINE_INT32(banjo_deko3d_command_stage_poll_us, 200, "Banjo",
                      "frame); 0: woken at each hand-over, as before. In-run A/B 186 (its off half: woken)")
     .range(0, 5000)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// wc14-nx (2026-12-27, run 67): those looks are ~2,900 naps a second on core 3 for a stage that works 6 points of it: 2.6 points and as
+// many timer interrupts, where the sound's last threads and the system already share what is left.
+REXCVAR_DEFINE_INT32(banjo_deko3d_command_stage_poll_rest_us, 0, "Banjo",
+                     "deko3d command stage: after this many microseconds without work it stops looking every "
+                     "banjo_deko3d_command_stage_poll_us and sleeps until the next hand-over wakes it (one system call on the "
+                     "render thread for each such rest, not for each hand-over). 0: it always looks")
+    .range(0, 20000)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_INT32(banjo_deko3d_command_stage_peek, 8, "Banjo",
                      "deko3d command stage: commands it reads ahead of the one it plays, prefetching the pipelines, "
                      "framebuffers and buffers they name (0: none). In-run A/B 187 (its off half: none)")
@@ -337,6 +345,7 @@ void Worker() {
   }
 #endif
   static const int poll_us = REXCVAR_GET(banjo_deko3d_command_stage_poll_us);
+  static const int rest_us = REXCVAR_GET(banjo_deko3d_command_stage_poll_rest_us);  // wc14-nx
   static const bool notify_waiters_only = REXCVAR_GET(banjo_deko3d_command_stage_notify_waiters);
   int cores_applied = g_deko3d_stage ? 1 : 0;  // (moved to core 3 above; the record worker on Vulkan: not followed)
   for (;;) {
@@ -345,10 +354,17 @@ void Worker() {
     Chunk *c = nullptr;
     {
       std::unique_lock lock(g_mutex);
+      std::chrono::steady_clock::time_point idle_since{};
       while (g_queue.empty() && !g_stop) {
         // banjo-nx (2026-11-21, batch 2): the stage looks for work every poll_us instead of being woken (A/B 186's off
         // half, and the record worker on Vulkan: woken).
-        if (g_deko3d_stage && poll_us > 0 && g_ab_off.load(std::memory_order_relaxed) != 186) {
+        bool look = g_deko3d_stage && poll_us > 0 && g_ab_off.load(std::memory_order_relaxed) != 186;
+        if (look && rest_us > 0) {
+          const auto now = std::chrono::steady_clock::now();
+          if (idle_since == std::chrono::steady_clock::time_point{}) idle_since = now;
+          look = now - idle_since < std::chrono::microseconds(rest_us);
+        }
+        if (look) {
           lock.unlock();
           std::this_thread::sleep_for(std::chrono::microseconds(poll_us));
           lock.lock();
@@ -847,6 +863,7 @@ public:
         g_queue.push_back(c);
         ++g_published;
         wake = g_worker_waiting;
+        g_worker_waiting = false;  // wc14-nx: one wake is enough; the worker says it again when it waits again
       }
       if (wake) {
         g_work.notify_one();

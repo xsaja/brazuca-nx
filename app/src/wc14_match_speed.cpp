@@ -14,6 +14,7 @@
 // scheduler (out/t/sched57.py) gives it 0 to 1.4 steps a second more, so a session answers it: wc14_match_priority_ab_s
 // seconds of play with it, as many without, in turns; steps, frames and audio of each half are added up apart. (Run 32 had this
 // thread raised all the time, 53 fps and the sound late: before the sound's fixes.)
+#include "wc14_job_trace.h"
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -347,7 +348,9 @@ REX_HOOK_RAW(sub_8236F1C0) {
   Count(now, LoadU32(base, game + 4440));
   const uint64_t played = LoadU64(base, game + 3448);
   const uint64_t core = CoreNs();
+  Wc14JobTrace(5, 0);
   __imp__sub_8236F1C0(ctx, base);
+  Wc14JobTrace(6, 0);
   g.core = CoreNs() - core;
   g.wall = NowNs() - now;
   g.start = now;

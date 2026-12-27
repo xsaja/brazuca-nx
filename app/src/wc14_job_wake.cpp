@@ -6,6 +6,8 @@
 // RexProgressBump: blur-nx's); here the title says it at each job's end. Nobody asleep: one atomic addition. The sleep's own
 // 100 us stay as the limit, so a wake that gets lost costs what every wait costs without this. The order of the jobs, who runs
 // them and what the waits return do not change.
+#include "wc14_job_trace.h"
+
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -24,7 +26,9 @@ extern "C" void RexProgressBump();                                  // the SDK's
 extern "C" void RexProgressCounts(uint64_t* woken, uint64_t* late);  // its sleeps ended by a bump, and by their time
 
 REX_HOOK_RAW(sub_823FD9B0) {
+  Wc14JobTrace(1, ctx.r4.u32);
   __imp__sub_823FD9B0(ctx, base);
+  Wc14JobTrace(2, 0);
   static const bool wake = REXCVAR_GET(wc14_job_wake);
   if (!wake) return;
   RexProgressBump();  // the job's number has changed by now (sub_823FC110): who wakes finds it done

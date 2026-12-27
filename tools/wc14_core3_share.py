@@ -2,7 +2,7 @@
 # core 3 of runs 57-63: ours, idle, and what is left (Horizon and what the user's console runs beside the game)
 import re,statistics as st,glob,os
 P='logs/'
-for n in ('51','52','54','56','57','58','59','60','62','63'):
+for n in ('51','52','54','56','57','58','59','60','62','63','64','66','67'):
     c=[P+n+'/rex_profile.log']+glob.glob(P+n+'/logs/rex/rex_profile.log')+glob.glob(P+n+'/**/rex_profile.log',recursive=True); c=[x for x in c if os.path.exists(x)]
     if not c: continue
     q=open(c[0],encoding='utf8',errors='replace').read(); A=[]
