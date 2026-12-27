@@ -1411,6 +1411,8 @@ pauses of the run before did not come back, and there was no dock change in this
 - **Build 73 (2026-12-27 14:37, still 1.0.0): 72 plus the stereo mix on by default (2dfe61a3), nothing else.** Profile `pgo-inplace-67`, 28 minutes,
   145,392,941 bytes, sha1 3e9825d6. In the desktop folder with the shader files of 72c, and on the console (14:35 by its clock). 72c already played a whole match with stereo on, by the toml, so 73 needs no match of its own; before publishing: one start on the console
   (the index then covers the 1,237 shaders), its three files copied back, the installer's `release/` made again with this NRO.
+- **73's first start (2026-12-27 14:36 to 14:37 by the console, docked, to the menus):** no error; the index covers the 1,237 shaders and the whole file. The three
+  files (`out/t/ftp73`) are in the desktop folder and, with 73, in the installer's `release/`.
 
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
 - The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are
