@@ -26,6 +26,10 @@ console than today's, but they are not today's results:
     (`frsqrts` / `frecps`);
   - REX_VMX_FUSED_MADD (CMake SASRT_VMX_FUSED_MADD, ON since 2026-11-11, the user's call): one `fmla` (vmaddfp), and
     -(fma(a, b, -c)) for vnmsubfp; REX_VMX_FAST_ESTIMATES also gives vlogefp's NEON estimate.
+  - REX_RSQRT_ONE_STEP (wc14-nx 2026-12-26, CMake RENUT_RSQRT_ONE_STEP, ON): vrsqrtefp with one Newton step, 16 bits. The 360's
+    estimate has 12, and the game follows it with two rounds of its own nearly everywhere. Of all 2^24 mantissas and parities
+    (tools/tests/rsqrt_steps_test.cpp) the length d * 1/sqrt(d) is then the real 360's (its table, the same rounds) bit for bit in
+    92.7 %, with two steps in 91.5 %, the rest one or two units off; so one step is the closer one, and 20 cycles shorter.
 Without them the macros are the expressions above (the same code as before). sasrt_test_vmx_fuzz (the app) compares
 each fast form with the exact one on the console itself (x86 cannot reproduce NEON's estimates).
 
@@ -48,15 +52,15 @@ MACROS = MARKER + '''
 [[gnu::always_inline]] static inline simde__m128 rex_vrsqrtefp_fast_(simde__m128 x) {
   const float32x4_t v = simde__m128_to_neon_f32(x);
 #if !defined(REX_VMX_ESTIMATE_ONE_STEP) && !defined(REX_VRSQRTEFP_SELECT)
-  // Game-code idea 266 (2026-12-14): FMULX, which is FMUL but for 0 * inf = +-2, in the two steps, and no selection after them:
-  // the same numbers as the form below for every input, in 7 instructions instead of 12 and no constant from memory. +-0: the
-  // estimate is +-inf; the first step makes it -inf (from +inf: 2 * inf, and 3 - inf) or leaves it, the second brings the
-  // sign back: +-inf. +inf: the estimate is +0, the steps multiply it by 1.5: +0. All four multiplies are FMULX, also where
-  // FMUL would do (never 0 * inf there), for their factors' order: of two NaNs the first is the result, FRSQRTS turns its NaN's
-  // sign, and GCC swaps an FMUL's factors. So a NaN comes out as it went in, made quiet, as on the 360; the form below lost the
-  // sign of half of them (sasrt_test_vmx_fuzz on the console: 7,680 of 4 million lanes; here 0). CMake
-  // RENUT_VRSQRTEFP_MULX=OFF: the selection.
+  // Game-code idea 266 (2026-12-14): FMULX, which is FMUL but for 0 * inf = +-2, in the two steps, and no selection after them: the
+  // numbers of the form below, in 7 instructions, not 12 (RENUT_VRSQRTEFP_MULX=OFF: that one). +-0: +-inf, +inf: +0. FMULX also for
+  // its factors' order: of two NaNs the first is the result, so a NaN comes out as it went in, made quiet, as on the 360.
+  // wc14-nx (2026-12-26), CMake RENUT_RSQRT_ONE_STEP: one step, 20 cycles less (tools/vmx_float_macros.py says why it is no loss).
+  // Above 2^126 the square is flushed and the estimate comes out half as large again; the game's own rounds are lost there anyway.
   float32x4_t x2 = vrsqrteq_f32(v);
+#if defined(REX_RSQRT_ONE_STEP)  // +-0: FRSQRTS(inf, 0) is 1.5, so +-inf; +inf: 0 * 1.5; the square of an 8-bit estimate is exact
+  return simde__m128_from_neon_f32(vmulxq_f32(x2, vrsqrtsq_f32(vmulq_f32(x2, x2), v)));
+#endif
   x2 = vmulxq_f32(x2, vrsqrtsq_f32(vmulxq_f32(v, x2), x2));
   x2 = vmulxq_f32(x2, vrsqrtsq_f32(vmulxq_f32(v, x2), x2));
   return simde__m128_from_neon_f32(x2);

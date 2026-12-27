@@ -397,3 +397,8 @@ template <uint32_t W>
 [[gnu::pure, gnu::noipa]] uint32_t VoicesAhead(const uint8_t* base, uint32_t entry) noexcept;
 
 }  // namespace wc14::audio
+
+// Called inside other functions' copies in place of the original's inlined body (tools/match_natives.py, INNER).
+REX_EXTERN(sub_83903B08);
+REX_EXTERN(sub_83916C60);
+REX_EXTERN(sub_8246BA20);

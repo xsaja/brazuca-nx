@@ -36,11 +36,15 @@ REXCVAR_DEFINE_BOOL(wc14_hand_runs, true, "Katamari/Enhancements",
                     "Hand-written native of how a player gets to a place far off (sub_8328FE28, 3 % of a core in the match): one number "
                     "where the game holds four; the same bytes")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(wc14_hand_moves, true, "Katamari/Enhancements",
+                    "Hand-written native of which animations fit what a player wants to do (sub_82F63E40, 1.4 % of a core in the match): a "
+                    "block nothing of which fits any more is left there; the same bytes")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace wc14::match {
 
 // As in cpu/hot/wc14_curve_natives.h.
-enum : uint32_t { kCurves = 0, kPose, kHeading, kReplay, kFades, kLanes, kBones, kRuns, kCount };
+enum : uint32_t { kCurves = 0, kPose, kHeading, kReplay, kFades, kLanes, kBones, kRuns, kMoves, kCount };
 constexpr uint32_t kReasons = 8, kSlots = 8;
 struct alignas(64) TallyOf {
   uint32_t calls, declined, why[kReasons];
@@ -56,7 +60,7 @@ TallyOf g_tally[kCount][kSlots] = {};
 // Several threads may come here at the first call: each stores the same value.
 bool Read(uint32_t which) {
   static constexpr const char* kKey[kCount] = {"wc14_hand_curves", "wc14_hand_pose", "wc14_hand_heading", "wc14_hand_replay", "wc14_hand_fades",
-                                                 "wc14_hand_lanes",  "wc14_hand_bones", "wc14_hand_runs"};
+                                                 "wc14_hand_lanes",  "wc14_hand_bones", "wc14_hand_runs", "wc14_hand_moves"};
   const bool on = which == kCurves    ? bool(REXCVAR_GET(wc14_hand_curves))
                   : which == kPose    ? bool(REXCVAR_GET(wc14_hand_pose))
                   : which == kHeading ? bool(REXCVAR_GET(wc14_hand_heading))
@@ -64,7 +68,8 @@ bool Read(uint32_t which) {
                   : which == kFades   ? bool(REXCVAR_GET(wc14_hand_fades))
                                       : which == kLanes ? bool(REXCVAR_GET(wc14_hand_lanes))
                                       : which == kBones ? bool(REXCVAR_GET(wc14_hand_bones))
-                                      : bool(REXCVAR_GET(wc14_hand_runs));
+                                      : which == kRuns  ? bool(REXCVAR_GET(wc14_hand_runs))
+                                      : bool(REXCVAR_GET(wc14_hand_moves));
   if (g_on[which] == 0) REXLOG_INFO("[hot] match native {}: {}", kKey[which], on ? "ON" : "off");
   g_on[which] = on ? 2 : 1;
   return on;
@@ -96,6 +101,9 @@ void ReportTally(uint32_t which, uint32_t slot) {
   else if (which == kRuns)
     REXLOG_INFO("[hot] match native runs (8328FE28), thread {}: {} calls, {} left to the generated code ({:.2f} %): off {}, address {}, "
                 "inputs {}, table {}, angle {}, near {}", slot, t.calls, t.declined, part, t.why[0], t.why[1], t.why[2], t.why[3], t.why[4], t.why[5]);
+  else if (which == kMoves)
+    REXLOG_INFO("[hot] match native moves (82F63E40), thread {}: {} calls, {} left to the generated code ({:.2f} %): off {}, address {}, "
+                "shape {}, space {}, table {}, overlap {}", slot, t.calls, t.declined, part, t.why[0], t.why[1], t.why[2], t.why[3], t.why[4], t.why[5]);
   else
     REXLOG_INFO("[hot] match native fades (83808690), thread {}: {} calls, {} left to the generated code ({:.2f} %): off {}, address {}, "
                 "not ready {}, kind {}, overlap {}", slot, t.calls, t.declined, part, t.why[0], t.why[1], t.why[2], t.why[3], t.why[4]);

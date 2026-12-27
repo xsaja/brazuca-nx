@@ -1183,6 +1183,36 @@ pes18-gpu-60.md, pes18-stable60.md, pes18-bottleneck-report.md. It reaches 59.9 
 - **More copies:** its list went from 681 to 1,543 with no gain (cg3 / cg4), but it was limited by the GPU: it says little about ours.
 - Not for us: the crowd merge (its shaders), the online task lock, dynamic heights, write-backs of screen images (ours are 1024x1024, 41-60 a run, at loads).
 
+### For run 67: the slow bodies left inside the copies, and the search of animations (2026-12-26)
+
+The user asked for the 11 functions of the match without a hand native. Read one by one with their counts (session 65) and their
+cycles (run 57): on the main thread they take 3 to 13 cycles a statement, calls and waits for memory, not arithmetic. By hand they would
+save next to nothing, but for one. What did turn up is that natives we already have were being walked past.
+
+- **The angle (sub_825AFB18).** 106 copies held the original inlined, 2,835 angles a step (746 of them on the main thread), ~655 cycles
+  each for the native's ~112. `AngleOf` (cpu/wc14_match_calls.cpp) is the same angle as a function of its two numbers, out of line and
+  `[[gnu::const]]`; `heading::Whole` in it does the original's operations for every input. 2,540 a step now go to it. By the model
+  ~0.4 ms a step of the main thread and ~1 ms of the workers. `step_natives_test.py`: ~8.8 million directions a flavour, 0 different.
+- **The sound's gain and meter (sub_83903B08, sub_83916C60)**, inlined in 6 copies: 762 and 179 a step, ~670,000 statements. The copies now
+  call the function, which asks its native. The memory copy (sub_8246BA20) also has its native at its own door; the copies that hold it
+  keep the original (below).
+- **sub_82F63E40, which animations fit what a player wants** (cpu/hot/wc14_move_natives.h, key `wc14_hand_moves`): 77 searches a step, 1.4
+  points of a core. Rows of 16 bytes for 16 animations; a block nothing of which fits any more is left there (one in five after the
+  flags). `move_native_test.py`: 1,200 searches of a real match, those changed and invented ones, 480,000 in all, 0 different; 1,944 ->
+  820 cycles on the PC.
+- **How they are placed:** `tools/match_natives.py`, INNER: `WC14_INNER(...)` after the prologue of the inlined body, a call and a return on
+  the Switch's build, nothing on the PC. No line moves. `tools/inner_check.py`: 357 calls in 126 copies, no register that the body wrote
+  is read after one of them.
+- **The profile:** taking a body out changes the graph of the copy and GCC drops its counts. `tools/pgo_port.py` walks the old and the new
+  graph side by side and carries them over: 102 functions. 26 copies whose graph does not match are in KEPT and hold the original as before
+  (295 angles a step, the memory copies of the voices' loop); sub_831E48C0 keeps the two steps of the reciprocal root, or the compiler
+  folds a division elsewhere in it (TWO_STEPS). Only sub_83916F28 (28 statements around the meter), sub_82F63E40 and sub_8246BA20 (a
+  native in front now) lose their counts. sub_83903B08 was hardly ever entered by its own door in the training: its counts are raised to
+  762 calls a step (`--often`). The notes of both graphs must be made with the build's own options, RENUT_RSQRT_ONE_STEP too. The result
+  is `pgo-inplace-67` (not in git, like the others); `pgo-inplace` is as it was. The compiler accepts it in the 12 shards.
+- **Also:** one step of Newton for the reciprocal root (`RENUT_RSQRT_ONE_STEP`; nearer the console's own values: 92.7 % the same bits for
+  91.5 %), and the census call that every repeated block made with the census off (~356,000 a second) is gone.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw

@@ -64,10 +64,14 @@ static bool Both(Sum& s, Fn original, N native, uint32_t used, uint32_t skip, ui
 }
 
 static void Headings(const std::vector<uint8_t>& calls, uint32_t ms) {
-  Sum s{"heading"}; uint64_t real = 0;
+  Sum s{"heading"}; uint64_t real = 0, whole = 0, whole_n = 0, whole_bad = 0;
   const auto one = [&](double x, double z, bool odd) {
     Start(); c0.f1.f64 = x; c0.f2.f64 = z; c1 = c0;
     uint64_t q = __rdtsc(); __imp__sub_825AFB18(c0, g_base); const uint64_t q0 = __rdtsc() - q;
+    c1.fpscr.enableFlushModeUnconditional();  // the angle as a function of its own (AngleOf), what it leaves included
+    q = __rdtsc(); const double all = ::wc14::match::heading::Whole(x, z); const uint64_t q2 = __rdtsc() - q;
+    if (q2 < 20000) whole += q2, ++whole_n;
+    if (AsD(all) != AsD(c0.f1.f64) && !(x != x && z != z && all != all && c0.f1.f64 != c0.f1.f64) && ++whole_bad < 12)  // of two NaNs, either std::printf("whole %a %a: %a (%llX) for %a (%llX)\n", x, z, all, AsD(all), c0.f1.f64, AsD(c0.f1.f64));
     c1.fpscr.disableFlushModeUnconditional();
     q = __rdtsc(); const bool ok = ::wc14::match::Heading(c1); const uint64_t q1 = __rdtsc() - q;
     if (!ok) { ++(odd ? s.odd_left : s.left); if (AsD(c1.f1.f64) != AsD(x)) ++s.bad; return; }
@@ -93,6 +97,8 @@ static void Headings(const std::vector<uint8_t>& calls, uint32_t ms) {
   for (float x : {0.0f, -0.0f, 1.0f, -1.0f, 1e-40f, __builtin_inff(), -__builtin_inff(), __builtin_nanf("")}) for (float z : {0.0f, -0.0f, 1.0f, -1.0f, 1e-40f, __builtin_inff(), __builtin_nanf("")}) one(x, z, true);
   one(0.1, 0.2, true);  // not floats
   Say(s);
+  std::printf("  the angle's own function: %llu, different %llu, %.0f cycles\n", whole_n, whole_bad, double(whole) / double(whole_n ? whole_n : 1));
+  g_fail |= whole_bad != 0;
 #if defined(TEST_SWITCH)
   g_fail |= r.left || s.ran < 100000 || s.left * 20 > s.ran;
 #endif

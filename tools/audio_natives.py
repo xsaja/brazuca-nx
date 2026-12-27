@@ -33,6 +33,7 @@ ROOTS = {
     '83928410': NS + 'ReadBus(ctx, base, ' + HOLD + ')',
     '83903B08': NS + 'Scale(ctx, base)',
     '83916C60': NS + 'Meter(ctx, base)',
+    '8246BA20': NS + 'Copy(base, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32)',
 }
 FAST = 'std::is_same_v<S, ::banjo::hot::Fast>'
 SITES = [  # (the copy, the function it calls there, what is asked before the call)

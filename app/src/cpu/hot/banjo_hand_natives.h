@@ -3491,3 +3491,5 @@ template <class S>
 #include "cpu/hot/wc14_mixer_natives.h"
 // wc14-nx (2026-12-25): the matrices the models are drawn with.
 #include "cpu/hot/wc14_bone_natives.h"
+// wc14-nx (2026-12-26): which animations fit.
+#include "cpu/hot/wc14_move_natives.h"

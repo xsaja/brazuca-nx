@@ -267,6 +267,10 @@ option(RENUT_VRSQRTEFP_MULX "Switch: vrsqrtefp's zero and infinity by FMULX, no 
 if(NOT RENUT_VRSQRTEFP_MULX)
     add_compile_definitions(REX_VRSQRTEFP_SELECT)
 endif()
+option(RENUT_RSQRT_ONE_STEP "Switch: vrsqrtefp with one Newton step instead of two (last bits; closer to the 360's: tools/vmx_float_macros.py)" ON)
+if(RENUT_RSQRT_ONE_STEP)
+    add_compile_definitions(REX_RSQRT_ONE_STEP)
+endif()
 option(RENUT_QUIET_CARDS "Switch: cards cleared by one assembly routine that keeps every register (exact)" ON)
 if(RENUT_QUIET_CARDS)
     add_compile_definitions(REX_QUIET_CARDS)
@@ -603,6 +607,7 @@ set(RENUT_SOURCES
     src/cpu/wc14_audio_calls.cpp
     # wc14-nx (2026-12-24): the keys and counters of the match's (cpu/hot/wc14_curve_natives.h, wc14_pose_natives.h, wc14_step_natives.h).
     src/cpu/wc14_match_natives.cpp
+    src/cpu/wc14_match_calls.cpp  # wc14-nx (2026-12-26): those the copies call out of line (a hot source, below)
     # wc14-nx (2026-12-24): the game thread wakes on time from its waits (wc14_wake_priority).
     src/wc14_wake_boost.cpp
     src/wc14_frame_priority.cpp
@@ -793,6 +798,7 @@ endif()
 set(BANJO_HOT_SOURCES src/cpu/banjo_hot_guest.cpp
     ${BANJO_HOT_SHARD_FILES}
     src/cpu/wc14_audio_calls.cpp  # wc14-nx (2026-12-24): the audio natives called out of line
+    src/cpu/wc14_match_calls.cpp  # wc14-nx (2026-12-26): the match's
 )
 # S4ep2-XBLA-nx (github.com/FurryLilManChild/S4ep2-XBLA-nx, GPL-3.0, 0.5.0; its ce9ec65d "Make the hot-copy sources wait
 # for the code generator on a fresh build"): these include generated/renut_pch.h and generated/hot, so on a fresh tree

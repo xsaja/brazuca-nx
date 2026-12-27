@@ -100,6 +100,45 @@ constexpr float kP0 = -0x1.b60a66p+3f, kP1 = -0x1.4817fcp+4f, kP2 = -0x1.0fd3f6p
   return true;
 }
 
+// The same angle for the numbers Find leaves (denormals, infinities, NaNs, a significand of all ones, not a float): the original's
+// own operations in its own order, with nothing in memory. sub_825AFB18 and sub_8241E5B8, one after the other.
+[[gnu::always_inline]] inline double Whole(double in1, double in2) {
+  const auto sel = [](I m, V a, V b) { return simde_mm_castsi128_ps(REX_VSEL(m, simde_mm_castps_si128(a), simde_mm_castps_si128(b))); };
+  const auto gt = [](V a, V b) { return simde_mm_castps_si128(simde_mm_cmpgt_ps(a, b)); };
+  const auto eq = [](V a, V b) { return simde_mm_castps_si128(simde_mm_cmpeq_ps(a, b)); };
+  const auto turn = [](V a) { return simde_mm_xor_ps(a, SplatU(0x80000000u)); };
+  // 1 / x as the arctangent has it: two rounds, and the estimate where they made a NaN.
+  const auto under = [&](V x) {
+    const V one = Splat(1.0f), r0 = REX_VREFP(x);
+    const V r1 = REX_VMADDFP(r0, REX_VNMSUBFP(x, r0, one), r0), e = REX_VNMSUBFP(x, r1, one);
+    return sel(eq(r1, r1), r0, REX_NEWTON_LAST(r1, e));
+  };
+  const V x = Splat(float(in1)), z = Splat(float(-in2)), one = Splat(1.0f), none = Splat(0.0f);
+  const V sign = SplatU(0x80000000u);
+  const V r = REX_VREFP(x);
+  const V y = REX_VMADDFP(z, REX_VMADDFP(r, REX_VNMSUBFP(r, x, one), r), none);
+  const V a = simde_mm_andnot_ps(sign, y);
+  const I beyond = gt(a, one);
+  const V t = sel(beyond, a, under(a));
+  const I fold = gt(t, Splat(kFold));
+  const V turned = simde_mm_mul_ps(simde_mm_add_ps(REX_VMADDFP(t, Splat(kRootLess), t), Splat(-1.0f)), under(simde_mm_add_ps(t, Splat(kRoot))));
+  const V w = sel(fold, t, turned), s = simde_mm_mul_ps(w, w);
+  const V p = REX_VMADDFP(s, REX_VMADDFP(s, REX_VMADDFP(s, Splat(kP3), Splat(kP2)), Splat(kP1)), Splat(kP0));
+  const V q = REX_VMADDFP(s, REX_VMADDFP(s, REX_VMADDFP(s, simde_mm_add_ps(s, Splat(kQ3)), Splat(kQ2)), Splat(kQ1)), Splat(kQ0));
+  const V bent = REX_VMADDFP(w, simde_mm_mul_ps(simde_mm_mul_ps(p, s), under(q)), w);
+  const V flat = sel(gt(Splat(kFlat), simde_mm_andnot_ps(sign, w)), bent, w);
+  const V base = sel(fold, sel(beyond, none, Splat(kHalf)), sel(beyond, Splat(kSixth), Splat(kThird)));
+  V o = simde_mm_add_ps(sel(beyond, flat, turn(flat)), base);
+  o = sel(gt(none, y), o, turn(o));
+  o = sel(gt(y, Splat(0x1p+126f)), o, Splat(kHalf));
+  o = sel(gt(Splat(-0x1p+126f), y), o, Splat(-kHalf));
+  const V its = simde_mm_and_ps(z, sign);
+  o = sel(gt(none, x), o, simde_mm_add_ps(simde_mm_or_ps(Splat(kPi), its), o));
+  o = sel(eq(none, x), o, simde_mm_or_ps(Splat(kHalf), its));
+  const double angle = double(simde_mm_cvtss_f32(o));
+  return rex::ppc::GeZeroAnyMode(double(float(angle - double(kPi)))) ? double(-kPi) : angle;
+}
+
 }  // namespace heading
 
 // Called a hundred times a player and step: only what it leaves is counted.
@@ -110,6 +149,30 @@ constexpr float kP0 = -0x1.b60a66p+3f, kP1 = -0x1.4817fcp+4f, kP2 = -0x1.0fd3f6p
 #endif
   return false;
 }
+
+// The angle as a function of its two numbers and nothing else, for the copies that held the original whole inside them (106 of the
+// localized copies, 2,835 angles a step in a match: tools/match_natives.py). Being [[gnu::const]] it costs the caller no more than a
+// call, and an angle the game works out and does not look at is not worked out. In wc14_match_calls.cpp.
+[[gnu::const]] double AngleOf(double x, double z) noexcept;
+// At the head of such a body in a copy: the call and the return, in the product's build only (the PC's guard compares the originals).
+#if defined(WC14_SWITCH_FLOATS) && defined(__SWITCH__)
+#define WC14_INNER(...) { __VA_ARGS__; return; }
+#else
+#define WC14_INNER(...)
+#endif
+// vrsqrtefp with its two steps, for the copies that keep them (tools/match_natives.py, TWO_STEPS).
+#if defined(REX_RSQRT_ONE_STEP) && defined(__aarch64__)
+[[gnu::always_inline]] inline simde__m128 RsqrtTwo(simde__m128 a) {
+  const float32x4_t v = simde__m128_to_neon_f32(a);
+  float32x4_t x2 = vrsqrteq_f32(v);
+  x2 = vmulxq_f32(x2, vrsqrtsq_f32(vmulxq_f32(v, x2), x2));
+  x2 = vmulxq_f32(x2, vrsqrtsq_f32(vmulxq_f32(v, x2), x2));
+  return simde__m128_from_neon_f32(x2);
+}
+#define WC14_RSQRT_TWO(v) ::wc14::match::RsqrtTwo(v)
+#else
+#define WC14_RSQRT_TWO(v) REX_VRSQRTEFP(v)
+#endif
 
 // ---- how free a way is ----------------------------------------------------------------------------------------------------------
 
