@@ -29,6 +29,7 @@
 #include "game_menu_fonts.h"
 #include "renut_engine/gpu/banjo_renut_tuning.h"  // port 540: MsaaPerMode / SmaaPerMode
 #include "wc14_controllers.h"  // wc14-nx (2026-12-27): the console's controllers screen
+#include "wc14_unlocks.h"      // wc14-nx (2026-12-27): the Unlocks tab
 #include "game_menu_text.h"  // blur-nx (2026-11-18): the menu's text in the Xbox 360's twelve languages
 #if BANJO_RENUT_RENDERER
 namespace renut::gpu {
@@ -832,6 +833,25 @@ std::vector<Setting> MakeControls(int player) {
   return s;
 }
 
+// wc14-nx (2026-12-27, the user): what the game keeps locked, each kind on its own row (wc14_unlocks.cpp). At once, no restart.
+std::vector<Setting> MakeUnlocks() {
+  std::vector<Setting> s;
+  const int spanish = g_lang == 4;
+  for (int i = 0; i < kWc14UnlockRowCount; ++i) {
+    const Wc14UnlockRow& row = kWc14UnlockRows[i];
+    if (!rex::cvar::GetFlagInfo(row.key)) continue;
+    Setting x;
+    x.label = row.label[spanish];
+    x.key = row.key;
+    x.help = row.help[spanish];
+    x.choices = {C(Tr(C_OFF), "false", "false"), C(Tr(C_ON), "true", "true")};
+    x.default_choice = 0;
+    x.always_in_file = false;
+    s.push_back(std::move(x));
+  }
+  return s;
+}
+
 int FindChoice(const Setting& s, const std::string& raw) {
   for (size_t i = 0; i < s.choices.size(); ++i)
     if (rex::string::compare_case(s.choices[i].raw.c_str(), raw.c_str()) == 0)
@@ -884,7 +904,8 @@ bool Pressed(ImGuiKey a, ImGuiKey b = ImGuiKey_None, ImGuiKey c = ImGuiKey_None,
 std::string TabName(int i) {
   if (i == 0) return Tr(T_TAB_SETTINGS);
   if (i == 1) return Tr(T_TAB_ACHIEVEMENTS);
-  return TrD(T_TAB_CONTROLS, i - 1);
+  if (i == 2) return g_lang == 4 ? "Desbloqueos" : "Unlocks";  // wc14-nx: the game speaks English and Spanish
+  return TrD(T_TAB_CONTROLS, i - 2);
 }
 
 }  // namespace
@@ -1084,6 +1105,7 @@ void GameMenuDialog::Relabel() {
   copy(settings_, MakeSettings(config_path_.filename().string()));
   for (int p = 0; p < 4; ++p)
     copy(controls_[p], MakeControls(p));
+  copy(unlocks_, MakeUnlocks());
 }
 
 void GameMenuDialog::LoadValues() {
@@ -1091,6 +1113,7 @@ void GameMenuDialog::LoadValues() {
     settings_ = MakeSettings(config_path_.filename().string());
     for (int p = 0; p < 4; ++p)
       controls_[p] = MakeControls(p);
+    unlocks_ = MakeUnlocks();
   }
   auto load = [&](Setting& s) {
     if (IsAction(s))
@@ -1110,6 +1133,8 @@ void GameMenuDialog::LoadValues() {
   for (auto& player : controls_)
     for (Setting& s : player)
       load(s);
+  for (Setting& s : unlocks_)
+    load(s);
   loaded_ = true;
 }
 
@@ -1187,6 +1212,8 @@ void GameMenuDialog::Save() {
   for (auto& player : controls_)
     for (Setting& s : player)
       collect(s);
+  for (Setting& s : unlocks_)
+    collect(s);
   if (edits.empty())
     return;
   const bool ok = UpdateConfigFile(config_path_, edits);
@@ -1218,6 +1245,8 @@ int GameMenuDialog::RowCount() const {
     rex::system::AchievementManager* manager = Achievements();
     return manager ? int(manager->ListAchievements().size()) : 0;
   }
+  if (tab_ == kUnlocks)
+    return int(unlocks_.size());
   return int(controls_[tab_ - kP1].size());
 }
 
@@ -1278,7 +1307,9 @@ void GameMenuDialog::OnDraw(ImGuiIO& io) {
       }
       row = std::clamp(row, 0, rows - 1);
       if (tab_ != kAchievements) {
-        Setting& s = tab_ == kSettings ? settings_[size_t(row)] : controls_[tab_ - kP1][size_t(row)];
+        Setting& s = tab_ == kSettings  ? settings_[size_t(row)]
+                     : tab_ == kUnlocks ? unlocks_[size_t(row)]
+                                        : controls_[tab_ - kP1][size_t(row)];
         // Confirm by the layout, as ImGui's own (ApplyEntry): the bottom button with the Xbox layout, else A.
         const ImGuiKey confirm = io.ConfigNavSwapGamepadButtons ? ImGuiKey_GamepadFaceRight : ImGuiKey_GamepadFaceDown;
         if (Pressed(ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow))
@@ -1341,6 +1372,8 @@ void GameMenuDialog::OnDraw(ImGuiIO& io) {
       DrawSettingsRows(settings_, false, 0);
     else if (tab_ == kAchievements)
       DrawAchievements();
+    else if (tab_ == kUnlocks)
+      DrawSettingsRows(unlocks_, false, 0);
     else
       DrawSettingsRows(controls_[tab_ - kP1], true, tab_ - kP1);
     ImGui::EndChild();
@@ -1619,7 +1652,8 @@ namespace {
 
 // The chosen row's help (and whether it is the four-core warning).
 static const std::string* HelpOf(int tab, const int* rows, const std::vector<GameMenuDialog::Setting>& settings,
-                                 const std::vector<GameMenuDialog::Setting>* controls, bool* warning) {
+                                 const std::vector<GameMenuDialog::Setting>* controls,
+                                 const std::vector<GameMenuDialog::Setting>& unlocks, bool* warning) {
   if (warning)
     *warning = false;
   if (tab == 0 && rows[0] < int(settings.size())) {
@@ -1627,8 +1661,10 @@ static const std::string* HelpOf(int tab, const int* rows, const std::vector<Gam
       *warning = settings[size_t(rows[0])].key == "four_core_mode";
     return &settings[size_t(rows[0])].help;
   }
-  if (tab >= 2 && tab < 6 && rows[tab] < int(controls[tab - 2].size()))
-    return &controls[tab - 2][size_t(rows[tab])].help;
+  if (tab == 2 && rows[2] < int(unlocks.size()))
+    return &unlocks[size_t(rows[2])].help;
+  if (tab >= 3 && tab < 7 && rows[tab] < int(controls[tab - 3].size()))
+    return &controls[tab - 3][size_t(rows[tab])].help;
   return nullptr;
 }
 
@@ -1646,6 +1682,7 @@ float GameMenuDialog::FooterHeight(float width) const {
   };
   taller(settings_);
   taller(controls_[0]);
+  taller(unlocks_);
   const bool one_line = TextSize(kNote).x + TextSize(kKeysList).x + font * 1.5f <= width;
   return font * 0.55f + help_h + line * (one_line ? 1.0f : 2.0f);
 }
@@ -1662,7 +1699,7 @@ void GameMenuDialog::DrawFooter(float height) {
   const ImVec2 p = ImGui::GetCursorScreenPos();
   dl->AddLine(ImVec2(p.x - 4.0f, p.y + font * 0.2f), ImVec2(p.x + width + 4.0f, p.y + font * 0.2f), U32(kAccentDim), 2.0f);
   bool warning = false;
-  const std::string* help = HelpOf(tab_, row_, settings_, controls_, &warning);
+  const std::string* help = HelpOf(tab_, row_, settings_, controls_, unlocks_, &warning);
   if (help && !help->empty())
     dl->AddText(g_text_font, g_text_size, ImVec2(p.x + font * 0.3f, p.y + font * 0.45f),
                 U32(warning ? kWarn : kTextDim), help->c_str(), nullptr, width - font * 0.6f);

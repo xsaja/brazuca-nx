@@ -79,7 +79,7 @@ class GameMenuDialog : public rex::ui::ImGuiDialog {
 
  private:
   enum class State { kClosed, kOpening, kOpen, kClosing };
-  enum Tab { kSettings, kAchievements, kP1, kP2, kP3, kP4, kTabCount };
+  enum Tab { kSettings, kAchievements, kUnlocks, kP1, kP2, kP3, kP4, kTabCount };
 
   void Open();
   void BeginClose();
@@ -111,6 +111,7 @@ class GameMenuDialog : public rex::ui::ImGuiDialog {
   bool scroll_to_row_ = false;
   std::vector<Setting> settings_;
   std::vector<Setting> controls_[4];
+  std::vector<Setting> unlocks_;  // wc14-nx (2026-12-27): wc14_unlocks.h
   bool loaded_ = false;
   float row_height_ = 0.0f;
   uint32_t draws_since_open_ = 0;  // port 436: the frames drawn since Open (the log's first and 120th)

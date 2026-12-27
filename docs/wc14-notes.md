@@ -1324,22 +1324,41 @@ The user does not remember hearing cuts in run 68 and wants them measured, twice
 - `out/t/wc14_prueba69.toml` (from the console's own, with the user's MAKO filter): `wc14_sound_watch = true`, `wc14_controllers_on_sides = false`,
   `banjo_deko3d_command_stage_poll_rest_us = 0`. Not built: the changed files alone compile for the Switch.
 
-## What is locked in the game and by what (2026-12-27, read from the code and the disc; nothing written yet)
+### Run 69 on the console (2026-12-27, docked, 20 minutes): no crash, the match at full speed, one silence before the match
 
-The user asked for an option in the L3+R3 menu that opens the locked things. TU1's addresses. Scripts: `out/t/fx.py`, `xref.py`, `db.py`, `ul_*.py`.
+Same filter as before (continuous play, `out/t/cmp69.py`): 66 = 29.51 steps/s, 68 = 29.54, **69 docked = 29.96** of 30; none of its 65 windows under 29 (68: 9 of 64). Steps over 33 ms 8 % (22 %), a step
+26.7 ms (29.6), the thread's own CPU 23.3 (25.1). fps 59.7. 66 and 68 were handheld: docked the memory runs at 1600 MHz (1331) and the GPU at 768 (460.8), the CPU at 1020 in both, so the gain
+is the dock's, not the build's; handheld 69 has not been measured. The user put MSAA at 2x in the menu: the GPU's frame 9.6 ms.
+- The side selection passed (68 closed there, docked, twice). The controllers screen (menu -> "Mandos") was not opened: still untried on the console.
+- Silences: the profiler counts 0 (68: 27, 67: 37). The sound watch, the second count: one, 14 ms, 07:42:27, DRY (the queue empty, 47 ms between two blocks) while the match loaded; none in play.
+  Why the others are gone is not known: the build changed nothing there but the watch. Dock or build: only a handheld run of 69 tells.
+- What is left slow: 07:58:35 (28.6 steps/s, slowest second 23.1, the half's clock 35:38) and two at the match's load.
+
+## What is locked in the game and by what (2026-12-27; app/src/wc14_unlocks.cpp, for build 70)
+
+The user asked for options in the L3+R3 menu that open the locked things, one for each kind. TU1's addresses. Scripts: `out/t/fx.py`, `xref.py`, `db.py`, `ul_*.py`;
+the PC game driven live with `out/t/ss/livego.py` + `press.py`. The menu's tab is "Desbloqueos" / "Unlocks"; keys `wc14_unlock_*`, all off, live; `wc14_unlock_log` writes each question once.
 
 - **Match phases in the quick match** ("You must unlock this match type to play it", quicksettings.big). Seven bytes in the profile, +740..746; its constructor sub_8306C630 opens the
   first three and leaves four closed, unless the setting `UNLOCK_ALL_PRES_LEVELS` is on. sub_827B3E60 opens one by the match's type: 5 -> 743, 4 -> 744, 3 -> 745, 1 -> 746
-  (read as round of 16, quarter, semi, final: not seen in a run). The menu asks through `GetPresentationLevelsUnlockStatus` (sub_82DB03A0).
-- **The EAS FC catalogue.** One class answers (vtable 820501DC): +16 makes the key, +24 is sub_826338E0. Key kind 1 (a catalogue number, `powid`) -> sub_826336A0 asks the online service
-  and says no without it. Kind 2 (type, id) -> sub_826333B0, a table of 153 at 8204F5E8 against bits of the profile (hair, boots, traits of the created player).
-  Behind catalogue numbers, all of it on the disc: 33 kits (24 classic ones of 11 teams, and the three of Classic XI, Adidas and Adidas Young Guns), 8 balls (92 to 99), 23 boots, and
-  the six country campaigns of Story of Qualifying (600 England, 601 France, 602 Italy, 603 Germany, 604 Spain, 605 USA; data/challenges in data3.big).
-- **Goal celebrations:** sub_8307F1D0, open at once with the game's own setting `UNLOCK_ALL_UCC`.
-- **In a chain:** those campaigns' scenarios open one after another (data/challenges/locked.csv).
+  (round of 16, quarter, semi, final). The menu's list takes them in sub_827AFA28: hooked. Seen on the PC: four padlocks off, none on; a final played with it.
+- **The EAS FC catalogue.** One class answers (vtable 820501DC): +16 makes the key, +24 is sub_826338E0: hooked. Key kind 1 (a catalogue number, `powid`) -> sub_826336A0 asks the
+  online service and says no without it. Kind 2 (type, id) -> sub_826333B0, a table of 153 at 8204F5E8 against bits of the profile (hair, boots, traits of the created player): the
+  118 the created player's screens ask for are open already.
+  - 33 kits by number, 24 of them classic (11 teams). Seen: Brazil's classic kits, padlock off, none on; chosen and played.
+  - Three of those numbers are whole teams, by their kit's (611, 612, 621): Kick Off's region World Teams, Adidas All-Star, Adidas Next Gen, Classic XI. Seen: a padlock on each
+    with the switch off, none on, and Adidas All-Star taken to the kits.
+  - 8 balls (92 to 99; numbers 613 to 620). Game Settings -> Match -> Ball (sub_82772388) leaves out the ones not owned. Seen: seven asked for and open with the switch, the 2006 one
+    in the list and drawn. The eighth (92, number 620) is marked `isembargoed`: not in the list.
+  - 23 boots: `isembargoed` too, the list of boots leaves them out before asking. No switch.
+- **The six country campaigns of Story of Qualifying** ("EA SPORTS Extras"; 600 England, 601 France, 602 Italy, 603 Germany, 604 Spain, 605 USA; data/challenges in data3.big) ask the online
+  service in sub_82E7BFA8, not through the class: hooked. Seen: all six open, France's first match reached. Their scenarios open one after another (data/challenges/locked.csv): left so.
+- **Goal celebrations:** sub_8307F1D0 (hooked) says yes to a celebration without a number, to the 28 numbers of the match's settings (+536; they start empty, sub_8258A9B8, and the catalogue
+  filled them) and to the created player's own. The game's setting `UNLOCK_ALL_UCC` does the same as the switch. Only asked in a match, after a goal: not seen in a run.
 - **Not on the disc:** Story of Finals (its scenarios were downloaded every match day; `NUMBER_OF_DOWNLOADED_SCENARIOS`). The "Assets" DLC is 64 KB with no file names in it.
-- The settings are read by sub_823D27C0(settings, name, default, ...): a hook there can answer the two UNLOCK_ALL names. The profile's own constructor runs before a save is loaded, so for the
-  phases the menu's question is the better place.
+- **A hook on a function that is called directly does not run** until the next codegen: tools/direct_calls.py turned those calls into `__imp__sub_X`. For sub_8307F1D0 its one call was put
+  back by hand (app/generated/renut_recomp.219.cpp, in 830DFF58); the other three are called through a table or were never shortened.
+- On the PC the menu needs `--banjo_renderer=renut` (the emulated one makes no dialogs) and its picture does not show there: the tab was checked by keys and by what it writes in the toml.
 
 ## The black stands: the crowd is a resolve the CPU reads
 

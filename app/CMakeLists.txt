@@ -621,6 +621,7 @@ set(RENUT_SOURCES
     src/wc14_late_step.cpp  # wc14-nx (2026-12-25): the steps the input thread forgets
     src/wc14_core_balance.cpp  # wc14-nx (2026-12-26): part of the sound to core 3 while it has room
     src/wc14_sound_watch.cpp  # wc14-nx (2026-12-27): where each short silence in the sound comes from
+    src/wc14_unlocks.cpp  # wc14-nx (2026-12-27): the kits, balls, phases... the game keeps locked, one by one
     src/profiler/banjo_pc_profiler.cpp
     # PNG captures of the presented game image (nfsmw_captura_cada_s), from nfsmw-nx: for testing.
     src/native/nfsmw_nativo_captura.cpp
