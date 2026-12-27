@@ -860,7 +860,7 @@ players; the close-ups of the stands drop a lot. 25 captures.
   (out/t/fit58.py), which was a little kind last time.
 - **The movies** (the introduction, the stadium's before a match) are VP6 at 1280x720 and 30 images a second (their headers); run 57 showed the stadium's
   at 28.3. The scenes after it (teams, stands) are drawn, and there the GPU is the limit, not the CPU.
-- **The way to a match on the PC:** the main menu opens on Skill Games; `46:DOWN` before the A at 48 s goes to Kick Off (out/t/capt4.py). A
+- **The way to a match on the PC:** the main menu opens on Skill Games; `46:DOWN` before the A at 48 s goes to Kick Off (out/t/capt4.py; with TU1 leave out the A at 37 s: out/t/ss/run.py). A
   first capture of these calls, by mistake, was of a practice drill: only the match's counts here.
 
 ### Run 58 on the console (2026-12-24, 20:05 to 20:13, handheld, stock clocks)
@@ -1105,10 +1105,12 @@ The user: better, the slow moments could be counted; sound good. Slow at a corne
   addresses, and tools/reg_liveness.py takes a function an app source names for one called from outside, with every register live. The table now holds the addresses in halves, and
   8328FE28's native is told apart (`POINTER_REASONS`). After it: 1 copy with one register more. **To check at every new tree:** out/t/skip65.py. A diagnostic must not name guest functions in whole.
 - **The stamp and a half-way tree:** post_codegen.py reset renut_pch.h when a tool had changed, also on a tree saved half way, and step 82 did not find its place. Not any more with RENUT_POST_FROM.
-- **The PC match (guard65b, the first tree, hand natives off, 900 s):** 782 of the 907 copies reached, 190 million calls compared, 4 differences, all in old copies: 83611810, 8361C238 and 82FC9D58 (the sign of a
+- **The PC run (guard65b, the first tree, hand natives off, 900 s):** 782 of the 907 copies reached, 190 million calls compared, 4 differences, all in old copies: 83611810, 8361C238 and 82FC9D58 (the sign of a
   NaN: the PC's), 82FF6B78 (v0 in the guard's logged form only; the real form was equal). No new copy differed.
 - **Memory:** a hot shard takes 2.4 GB and more in cc1plus: two at a time (out/t/build65.sh), the rest at six. Six of them and a PC match left 0.6 GB free.
-- **The PC match on the final tree (guard65d, 900 s, nothing else running):** 795 of 907 copies reached, 233 million calls compared, 6 differences. Five are the sign of a NaN in memory: 83611810, 8361C238,
+- **CORRECTION (2026-12-26, evening): guard65b, c and d were not matches.** With TU1 the main menu is there at 37 s, so the script's `37:A` opened Skill Games: menus and the passing drill for 15 minutes. What was compared is right, but no match was
+  covered. For TU1 the keys are 15, 25, 29, 33:A, `45:DOWN`, then A from 48 s (out/t/ss/run.py); without TU1 (app/out/pc) the old ones do reach the match (steps64: the clock got to 13:04). Look for the half's clock going up in "match speed".
+- **The PC run on the final tree (guard65d, 900 s, nothing else running):** 795 of 907 copies reached, 233 million calls compared, 6 differences. Five are the sign of a NaN in memory: 83611810, 8361C238,
   82FC9D58, 83A54750 and one new copy, 831B1150. The sixth, 82954750, is a count at 83CC24F0 that several of the game's workers add 1 to without a lock: another thread's additions between the two passes
   (1 in guard65c, 2 here; the copy's code is build 64's).
 - **The training build:** 4f6deacd, app/out/switch-pgogen/renut_sesion65.elf / .nro (192 MB, sha256 1b3b896a). fixed_ctx_check names Wc14AudioFilterCall, as it does in build 64: game code calls it.
@@ -1141,6 +1143,23 @@ The user: "very satisfying"; short hitches at nine moments (duels shoulder to sh
   7' hardly shows (30.0). Two more not noted: 32' (28.0) and 76' (26.9, the lowest).
 - **The 15 slowest lines against the 30 best:** a step 31.7 ms for 27.2; +2.1 ms of Main's own work and +2.3 of waiting. The workers, the frame's thread, the sound and the GPU: the same in both. The waiting grows with the work (0.32 ms a ms, r 0.69).
 - **Next, no console needed:** which functions of Main grow in the steps with a duel or a crowd (the PC, samples by step, long ones against short ones); then natives for those. And the stands' copies (GPU), from PES18-NX.
+
+### What grows in the long steps (2026-12-26, a real match on the PC, TU1)
+
+- **The tool:** out/t/ss/stepsamp.c samples one thread from outside, about 1,000 times a second: its cycles and the whole call chain, unwound from the exe's tables. read.py names it, steps.py cuts it into steps (samples under sub_8236F1C0), clean.py
+  leaves out the PC's own work, the match's changes of state and the longest 1.5 % (two or three steps in a row counted as one: every branch three times as long). 20,754 steps of play. By each function's own share it is like the console's Main
+  (run 57's samples: r 0.55, 51 % shared; those are only 2,632).
+- **A normal step 11.1 ms, a long one (90th to 98.5th percentile) 14.9.** Of the 3.8 more: **40 % the players' options (sub_831F7E68: 2.90 -> 4.39, +51 %)**, 13 % sub_830D54E0, 11 % sub_8327D550, 7 % sub_8327CFE0, 5 % the wait for the workers. Long
+  steps come together: 71 % have another within 0.2 s.
+- **It is flat:** the first 10 functions are 16 % of a long step, the first 50 36 %, 200 make 61 %. Nothing to cut out by itself, and the census of run 53 found no repeated work worth keeping.
+- **What a set of natives could give:** sub_832A8FC0, 82D33FA0, 831B9478, 82F60DE8, 830B6860, 82F63E40, 831E48C0, 83A47BA0, 832B5790, 830BC4F8, 830C5A40 (none has one): 9.6 % of Main in run 57. At the 55 % that sub_8328FE28's native saved by the
+  model, less for what cannot be shortened: 1.0 to 1.2 of the 26 to 28 ms, +0.3 to +0.4 steps a second. An estimate. (Not to be counted: 825AFB18 and 83808690 have theirs; the PC's guard switches 83808690's off; 8246FF58 and 823FE2A0 are waits.)
+- **The PC run ended in a crash at 74':** a write to 821D0948 in sub_823FA5A0 (inside the copy of 8381ABB0), the free list's pop: run 50's ABA, which the PC build never got the fix for, and the sampler stops that thread 1,000 times a second. The
+  Switch has it: tools/list_pop.py --check: 179 bodies, 0 to change; ldaxr / ldr / stxr seen in build 66's sub_8381ABB0 and sub_823FA5A0.
+
+- **The copies against the originals in a real match (guard66c, 960 s, to about 75', hand natives off, 1 call in 256):** 850 of 900 bulk copies reached, 3.2 million calls compared, no crash, 12 differences: ten are a NaN's sign (0xff / 0x7f, the PC's only;
+  four of them new copies: 83273DE0, 831B1150, 835BC1D0, 8355F1E0), two are counts that several workers add 1 to without a lock (82954750 at 83CC24F0, 82955450 at 83CC2504). This is the match check that guard65b to d were not. More guard than this
+  (`--banjo_cpu_verify=true`) makes the menus three times slower and the keys miss the match. With the natives on, 15 more "differences": the volatile registers they leave out on purpose.
 
 ### PES18-NX read for what serves here (2026-12-26)
 
