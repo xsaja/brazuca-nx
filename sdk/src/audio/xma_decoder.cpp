@@ -316,6 +316,8 @@ bool TakePending(uint32_t context_id) {
   return (g_pending[context_id / 32].fetch_and(~bit, std::memory_order_acquire) & bit) != 0;
 }
 
+std::atomic<uint32_t> g_slow_answers{0};  // wc14-nx (2026-12-27): kicks answered after more than 5 ms, a frame (RexXmaSlowAnswers)
+
 int64_t NowMsXma() {  // blur-nx (2026-11-13, M-39): from NowNs (the system tick on the Switch; read at every kick and lock)
   return NowNs() / 1000000;
 }
@@ -379,6 +381,8 @@ void ReportXma() {
 
 }  // namespace
 
+extern "C" uint32_t RexXmaSlowAnswers() { return g_slow_answers.load(std::memory_order_relaxed); }  // wc14_sound_watch.cpp
+
 void XmaDecoder::WorkerThreadMain() {
 #if defined(__SWITCH__)
   static const bool duty_cap = RexSwitchSystemCoreDutyCapPct() > 0;  // system_core_duty_cap_pct (0: nothing read)
@@ -427,6 +431,7 @@ void XmaDecoder::WorkerThreadMain() {
         AddOwn(g_measurement_xma_worker.latency_ns, latency);
         AddOwn(g_measurement_xma_worker.latency_n, 1);
         MaxOwn(g_measurement_xma_worker.latency_max_ns, latency);
+        if (latency > 5'000'000) g_slow_answers.fetch_add(1, std::memory_order_relaxed);  // wc14-nx
       }
     }
     // Full sweep as a safety net: it is how it used to work, and it serves any context left enabled

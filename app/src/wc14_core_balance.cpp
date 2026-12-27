@@ -15,6 +15,7 @@
 
 #include "wc14_core_balance_rule.h"
 #include "wc14_match_speed.h"
+#include "wc14_sound_watch.h"
 
 REXCVAR_DEFINE_BOOL(wc14_core_balance, false, "wc14-nx/Pacing",
                     "Switch: while the match is calculated, part of the sound's work goes to core 3, as much as fits in what is idle there; "
@@ -129,8 +130,11 @@ REX_HOOK_RAW(sub_83930700) {
     if (REXCVAR_GET(wc14_core_balance)) REXLOG_INFO("[wc14] core balance: {}", on ? "on" : "OFF, core 3 is not the game's to use here");
     return on ? threadGetCurHandle() : 0u;
   }();
+  Wc14SoundBlockBegin(ctx.r4.u32, uint32_t(ctx.lr));
   if (!thread || thread != threadGetCurHandle()) {
+    const uint64_t core = CoreNs();
     __imp__sub_83930700(ctx, base);
+    Wc14SoundBlockEnd(CoreNs() - core, int(svcGetCurrentProcessorNumber()));
     return;
   }
   Look();
@@ -139,11 +143,19 @@ REX_HOOK_RAW(sub_83930700) {
   const uint64_t start = armGetSystemTick(), core = CoreNs();
   __imp__sub_83930700(ctx, base);
   const uint64_t wall = armTicksToNs(armGetSystemTick() - start);
+  const uint64_t worked = CoreNs() - core;
   Sum& s = g.since[there];
-  ++s.blocks, s.wall += wall, s.core += CoreNs() - core;
+  ++s.blocks, s.wall += wall, s.core += worked;
   if (there && wall > kSlow) {
     g.slow_at = armGetSystemTick();
     g.late += wall > kLate;
   }
+  Wc14SoundBlockEnd(worked, int(svcGetCurrentProcessorNumber()));
+}
+#else
+REX_HOOK_RAW(sub_83930700) {  // no core to share out here: the watch alone
+  Wc14SoundBlockBegin(ctx.r4.u32, uint32_t(ctx.lr));
+  __imp__sub_83930700(ctx, base);
+  Wc14SoundBlockEnd(0, -1);
 }
 #endif

@@ -606,6 +606,12 @@ X_STATUS AudioSystem::RegisterHostClient(HostFrameCallback callback, void* arg, 
   return RegisterClient(0, 0, out_index, callback, arg);
 }
 
+// wc14-nx (2026-12-27): every frame a client hands over, before the driver copies it, under the lock below (wc14_sound_watch.cpp).
+namespace {
+std::atomic<void (*)(size_t, uint32_t*)> g_frame_tap{nullptr};
+}
+extern "C" void RexAudioSetFrameTap(void (*tap)(size_t client, uint32_t* frame)) { g_frame_tap.store(tap, std::memory_order_release); }
+
 void AudioSystem::SubmitFrame(size_t index, uint32_t samples_ptr) {
   SCOPE_profile_cpu_f("apu");
 
@@ -636,6 +642,7 @@ void AudioSystem::SubmitFrame(size_t index, uint32_t samples_ptr) {
     }
     g_trace_last_frame_zero.store(zero ? 1 : 0, std::memory_order_relaxed);
   }
+  if (const auto tap = g_frame_tap.load(std::memory_order_acquire)) tap(index, memory()->TranslateVirtual<uint32_t*>(samples_ptr));
   (clients_[index].driver)->SubmitFrame(samples_ptr);
 }
 

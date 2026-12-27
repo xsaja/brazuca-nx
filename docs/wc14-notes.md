@@ -1306,6 +1306,24 @@ nfsmw_nativo_sistema.cpp already said so in a comment.
   the first try is the menu's row, docked; on by default only after that.
 - The other `detach()`s: banjo_hot_guest.cpp's is the PC's alone; audio_system.cpp's belongs to `audio_callback_trace` (0).
 
+### For run 69: the sound watch, where each short silence comes from (2026-12-27)
+
+The user does not remember hearing cuts in run 68 and wants them measured, twice over. `wc14_sound_watch` (app/src/wc14_sound_watch.cpp; off by default, on in
+69's toml; reads only) looks at the sound in two places at once and joins them at the moment of a silence.
+
+- **The way of the sound (TU1's addresses).** sub_83930700 mixes a block of 256 samples; its output module "Dac0" (sub_83932680; 839324D0 on the disc) leaves six
+  channels interleaved at +404 and 256 at +420. sub_83910A50 copies it to a ring of XAudio's buffers (+408, +272 of them, the next at +268, their states at
+  +280: 0 free, 1 filled, 2 handed over), sub_83910AD0 hands it over. XAudio's mixers play them and call SubmitFrame.
+- **The game puts silence by itself:** sub_8393EBA0, the sound thread's loop, clears the ring's block and hands it over when a mix left +420 at 0. Seen in the code, not
+  yet in a run.
+- **Measure one:** every block as the game made it, around sub_83930700 (the hook is the core balance's). **Measure two:** every frame as SubmitFrame gets it
+  (`RexAudioSetFrameTap`, sdk audio_system.cpp). A run of 1 to 48 silent frames is told as MIXED, PUT, DRY or AFTER, with the last 150 ms of the game's blocks: the queue's
+  lowest, the longest from one block to the next (waiting, working, on a core and which), the voices, the decoder's answers over 5 ms. A line a minute with both counts.
+- **Tested on the PC** by making silences (`wc14_sound_watch_test`: one of each kind in turn, every 6 s): 8 of 8 told right.
+- **A normal match on the PC with it on:** none told; both measures give the same count (3,368 silent of 11,254 in the first minute, the start-up; 0 after it), 30.1 steps a second.
+- `out/t/wc14_prueba69.toml` (from the console's own, with the user's MAKO filter): `wc14_sound_watch = true`, `wc14_controllers_on_sides = false`,
+  `banjo_deko3d_command_stage_poll_rest_us = 0`. Not built: the changed files alone compile for the Switch.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
