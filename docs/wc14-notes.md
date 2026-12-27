@@ -1406,7 +1406,7 @@ pauses of the run before did not come back, and there was no dock change in this
 - **72c (2026-12-27, 13:34 to 13:59, docked, log at `warn`, stereo on, a whole match):** no error, no hang, back in the menus at the end. 5 frames over
   100 ms, the longest 272 ms, before play or around the kick-off by its place in the count (frame 9,617); 72 had 8 (two of ~1 s), 72b 3 (178 ms). No new kind of
   warning but one portrait the disc does not have (`heads\p....dds`). At `warn` the log has neither the match's speed nor the
-  sound's figures: **what the stereo mix gives in a clean install is still not measured.** 3 new shaders and 16,824 bytes of pipelines at the
+  sound's figures: **what the stereo mix gives in a clean install is still not measured.** The user noticed no slow stretch and no cut in the sound. 3 new shaders and 16,824 bytes of pipelines at the
   end of the files: `out/t/ftp72c` (1,237 shaders, the index still at 1,234 until one more start) replaces `ftp72b` for the release.
 
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
