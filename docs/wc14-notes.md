@@ -1413,6 +1413,8 @@ pauses of the run before did not come back, and there was no dock change in this
   (the index then covers the 1,237 shaders), its three files copied back, the installer's `release/` made again with this NRO.
 - **73's first start (2026-12-27 14:36 to 14:37 by the console, docked, to the menus):** no error; the index covers the 1,237 shaders and the whole file. The three
   files (`out/t/ftp73`) are in the desktop folder and, with 73, in the installer's `release/`.
+- **Commit numbers (2026-12-27):** the history was written again before it was published, so commits from 2026-12-13 on have new numbers. A program built
+  before that names the old one: build 73's log says `78fa073901`, which is 2dfe61a3 here.
 
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
 - The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are
