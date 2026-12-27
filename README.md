@@ -17,9 +17,9 @@ game's Direct3D calls; [ChanseyIsTheBest](https://github.com/ChanseyIsTheBest)'s
 > | Europe (French, Spanish, Dutch) | `12BDAEFA` | `27b3244c…1c37` |
 > | Europe (English, German, Italian) | `5D31A745` | `cb394773…e2bf` |
 
-> [!NOTE]
-> Version 1.0.0 is in preparation: there is no release to download yet. It will come through an installer page, which makes
-> the folder below from your disc image and its title update, in your browser.
+> [!TIP]
+> **Install it with the [installer page](https://xsaja.github.io/brazuca-nx-installer/)**: it makes the folder below from
+> your disc image and its title update, in your browser. Your files never leave your computer.
 
 ## On the SD card
 
