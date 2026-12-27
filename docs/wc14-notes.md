@@ -1372,6 +1372,14 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
   stayed at GPU 307.2 / memory 1331.2. Not tried on the console yet: look for "asked for the handheld mode -> 0x0" in rex_stderr.log.
 - `app/wc14_switch.toml` (the player's first file) says `frame_cap = "Auto"`. Its `user_language = 1` does nothing: `language` (default "System", the console's own) goes first. To replace by `language` before the release.
 
+### Build 71 (2026-12-27, 3c20115c, sha1 911ba0b4): brazuca-nx, the profile for every controller, the fast memory by default
+- 33 minutes with 3 jobs. Title, icon, names and the built-in settings read back from the NRO. `out/t/brazuca_prueba71.toml` = the console's own after run 70, same 75 keys.
+- **1494 corrected memory errors (WHEA 47) on the PC during the link step**, 1277 of them in one minute (09:56), none uncorrected, no reset. So the program was compared with 70's function by function
+  (`out/t/fncmp.py`, addresses masked): 286,243 equal, 57 different, 38 of them the game's, all by the linker's own inlining (82BD7E60 calls 829A2F08 in place of having it inside; 69 -> 70 had 898 such).
+  The one-word differences were read one by one: moved addresses, sizes and line numbers. No damaged object (58 looked at).
+- To see on the console: the four pads through a whole match and no profile question; A in the walk-in; the icon and title; "[apm] ... asked for the handheld mode -> 0x0" when started docked, and the clocks once undocked;
+  a goal with the celebrations' switch; the controllers screen from the menu, docked.
+
 ### Build 70 (2026-12-27, a6e5f877, sha1 c471935a): the Unlocks tab
 
 69 plus the unlocks; the same profile (pgo-inplace-67) and generated code but the one call in renut_recomp.219.cpp; 30 minutes, five files compiled. In the linked program the four hooks are the ones called
