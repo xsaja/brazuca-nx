@@ -6,13 +6,19 @@ drawn directly on the Switch GPU's own API, deko3d, by [reNut](https://github.co
 renderer. No overclock is needed.
 
 > [!IMPORTANT]
-> This repository contains **no game data**. You need your own copy of the Xbox 360 disc and its title update 1. The port is
-> made for the disc whose `default.xex` has the SHA-256
-> `cb3947735a6f28579868151b040876ad75133b9688527eec65d3d529ed24e2bf` (media ID `5D31A745`). Other discs of the game do not
-> work yet.
+> This repository contains **no game data**. You need your own copy of the Xbox 360 disc and its title update 1. The four
+> editions of the disc hold the same program, so one build serves them all; each has its own title update:
+>
+> | Disc | Media ID | SHA-256 of `default.xex` |
+> | --- | --- | --- |
+> | USA (English, French, Latin American Spanish): the most tested | `290A9ADA` | `894e552f…5fa9` |
+> | Brazil (English, Portuguese) | `553FCC9A` | `63e6ebaf…14bd` |
+> | Europe (French, Spanish, Dutch) | `12BDAEFA` | `27b3244c…1c37` |
+> | Europe (English, German, Italian) | `5D31A745` | `cb394773…e2bf` |
 
 > [!NOTE]
-> Version 1.0.0 is in preparation: there is no release to download yet.
+> Version 1.0.0 is in preparation: there is no release to download yet. It will come through an installer page, which makes
+> the folder below from your disc image and its title update, in your browser.
 
 ## On the SD card
 
@@ -21,7 +27,9 @@ renderer. No overclock is needed.
   brazuca-nx.nro
   brazuca.toml          (your settings; written at the first start when it is missing)
   game_root/            (the files of your disc)
-  update/               (title update 1, as it comes: default.xexp, patch.bh, patch.big, dlc/)
+  update/               (title update 1 of that disc, as it comes: default.xexp, patch.bh, patch.big, dlc/)
+  deko3d_shaders.bin, deko3d_shaders.bin.idx, pipeline_list.bin   (optional: the shaders ready made, so the first match
+                        does not stop to compile them)
 ```
 
 Logs, saves (`renut/`) and the shaders the console compiles are kept in the same folder. A folder from the builds before the
@@ -36,10 +44,10 @@ project had this name can simply be renamed from `wc14-nx` to `brazuca-nx`: the 
 ## Controls
 
 The face buttons work **by letter**, as on the Switch: A is A, B is B. ZR / ZL are the triggers, R / L the bumpers, + is
-Start and − is Back. Up to four players: a pair of Joy-Con, single Joy-Con held sideways, Pro Controllers. **A** skips the
-walk-in before a match, on any controller.
+Start and − is Back. Up to four players: a pair of Joy-Con, single Joy-Con held sideways, Pro Controllers. **+** or **A**
+skips the walk-in before a match, on any controller.
 
-**L3 + R3** (both sticks pressed) opens the port's own menu: picture, frame rate, sound, unlocks, controllers.
+**L3 + R3** (both sticks pressed) opens the port's own menu: picture, frame rate, sound, unlocks, controllers, log.
 
 ## Settings
 
@@ -52,6 +60,7 @@ Everything in the menu is saved in `brazuca.toml`. The ones worth knowing:
 | `wc14_handheld_ram_1600` | Handheld: the memory at 1600 MHz, one of the console's own modes, so the match runs closer to full speed. On by default; it uses more battery |
 | `wc14_audio_stereo` | The sound mixed in two channels from the start: less work, nearly the same sound. Off by default |
 | `wc14_unlock_...` | What the game keeps locked, one switch for each kind: the match phases of Kick Off (a final), classic kits, the World Teams, balls, campaigns, goal celebrations. Off by default; nothing is written in your save |
+| `log_level` | `"warn"` (default) writes only what goes wrong. `"info"` (**Log: Full** in the menu) writes everything a report needs |
 | `input_xbox_layout` | `true`: face buttons by position, as on the Xbox 360 pad |
 | `[input_p1]`, `[input_p2]` | Each player's buttons |
 
@@ -60,6 +69,14 @@ Everything in the menu is saved in `brazuca.toml`. The ones worth knowing:
 At the console's stock clocks, 720p, measured on one console: 60 frames a second in play, with the match's own simulation (30
 steps a second on the Xbox 360) at 29.96 docked and 29.84 in handheld. Short dips remain in crowded moments. The measurements,
 run by run, are in [docs/wc14-notes.md](docs/wc14-notes.md).
+
+## Reporting a problem
+
+1. Press **L3 + R3**, set **Log** (*Registro*) to **Full (info)**, save, and open the game again.
+2. Make the problem happen, then close the game.
+3. Send the `logs` folder, with a screenshot if it can be seen. Then set **Log** back to **Normal**.
+
+The logs of the last 20 runs are kept.
 
 ## Not available
 

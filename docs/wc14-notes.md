@@ -1372,13 +1372,23 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
   stayed at GPU 307.2 / memory 1331.2. Not tried on the console yet: look for "asked for the handheld mode -> 0x0" in rex_stderr.log.
 - `app/wc14_switch.toml` (the player's first file) says `frame_cap = "Auto"`. Its `user_language = 1` did nothing (`language`, default "System", the console's own, goes first): replaced by `language` after build 71.
 
+### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
+- The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are
+  deleted at the start. A player with a problem sets Full, makes it happen again and sends the `logs` folder.
+- **The installer** is its own repository, `S:\Proyectos\brazuca-nx-installer` (local, not published): the disc image or folder + the title update -> `brazuca-nx.zip` with `/switch/brazuca-nx/`, in the browser. From Tekken 6's page
+  (`renut_nx_ultimate_installer`'s family), with no shader step: the console's own cache goes in ready made (`deko3d_shaders.bin` + `.idx`, `pipeline_list.bin`, from build 71's console; the tags `uam110-sw8-bnx7` / `renut7-bnxglsl1`
+  have to be the build's).
+- It knows the four editions by the SHA-256 of `default.xex`, and each one's update by its media ID and the SHA-256 of `default.xexp`. **The test console has the USA disc (290A9ADA)**; this PC's `game` folder is En/De/It (5D31A745).
+- `docs/licenses/package-licenses.txt` is the package's `LICENSES.txt`.
+
 ### Run 71 on the console (2026-12-27 10:21, `FWC 14/71`, 3 minutes, a Joy-Con pair and a Pro Controller): the dock change works
 - No crash, no error of ours. Title and icon seen on sphaira's forwarder page (capture 10:19). One match, 7:35 of the half's clock: 29.8 to 30.1 steps/s, 60.0 fps; 57 in the three windows around the changes of mode.
 - **Started docked, taken out at 10:24:31, put back at 10:24:45, in the match:** "asked for the handheld mode -> 0x0", then GPU 460.8 / memory 1600.0 in hand and 768 / 1600 back in the dock. 30.1 steps/s in hand.
 - Short silences: 10. Five are the changes of mode (33 ms going out, 13 + 5 + 22 + 26 coming in); four within 75 ms (40 ms in all) 1.4 s after the L3+R3 menu opened, with 7-8 slow answers of the decoder; one at the match's load.
   Four menu openings in runs 69 and 70 had none (`out/t/menusil.py`): the cause of those four is not known.
-- The walk-in's 30 fps scene: 22 s (123 s in 69b, where it could not be skipped; 29 in 70): it was cut short. Which button did it is not in the log.
-- The profile's question: the log cannot tell. The second pad came at 10:22:25 and the game went on to the menu's film at 10:22:31.
+- The walk-in's 30 fps scene: 22 s (123 s in 69b, where it could not be skipped; 29 in 70): it was cut short, by **Start** (the user).
+- The profile's question did not come (the user). The second pad came at 10:22:25 and the game went on to the menu's film at 10:22:31.
+- A whole match with four pads is dropped (the user, 2026-12-27: one person cannot move four). It is looked at if a player reports something.
 - The menu took `a = ""` out of `[input_p1]`: it removes a key left at its default. As meant.
 - For the next build: VERSION 1.0.0 (the user saw 0.0.1 on the NRO), and `language = "System"` in the player's first file in place of `user_language`, which did nothing.
 

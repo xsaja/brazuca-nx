@@ -86,10 +86,9 @@ Everything needed to rebuild and relink the NRO with a modified version of eithe
 
 ## The installer page
 
-The installer page is its own repository, [katamari-nx-installer](https://github.com/ChanseyIsTheBest/katamari-nx-installer).
-Its WebAssembly shader translator is built from `app/thirdparty/reblue-XenosRecomp` and `tools/renut_hlsl_frontend.cpp` of
-this repository (with [Emscripten](https://emscripten.org): MIT and the University of Illinois/NCSA license); its other
-components are listed in its `NOTICES.md`.
+The installer page is its own repository, `brazuca-nx-installer`, made from
+[renut_nx_ultimate_installer](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_installer) (GPL-3.0); its components are
+listed in its `NOTICES.md`. `docs/licenses/package-licenses.txt` is the `LICENSES.txt` it puts beside the NRO.
 
 ## The Switch prompts
 
@@ -99,6 +98,6 @@ controller without its logo; where each comes from is in that folder's `README.m
 
 ## Trademarks
 
-Beautiful Katamari is a trademark of Bandai Namco Entertainment; the icon (`tools/switch/icon/katamari_icon.jpg`,
-`app/icon/app.ico`) is its cover artwork, © Bandai Namco. Nintendo Switch is a trademark of Nintendo. Xbox 360 is a
-trademark of Microsoft. This project is not affiliated with or endorsed by any of them.
+FIFA, the FIFA World Cup and 2014 FIFA World Cup Brazil are trademarks of FIFA; the game is by Electronic Arts. Nintendo
+Switch is a trademark of Nintendo. Xbox 360 is a trademark of Microsoft. This project is not affiliated with or endorsed by
+any of them.
