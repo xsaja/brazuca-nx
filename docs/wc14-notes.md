@@ -1377,6 +1377,8 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
 - **1494 corrected memory errors (WHEA 47) on the PC during the link step**, 1277 of them in one minute (09:56), none uncorrected, no reset. So the program was compared with 70's function by function
   (`out/t/fncmp.py`, addresses masked): 286,243 equal, 57 different, 38 of them the game's, all by the linker's own inlining (82BD7E60 calls 829A2F08 in place of having it inside; 69 -> 70 had 898 such).
   The one-word differences were read one by one: moved addresses, sizes and line numbers. No damaged object (58 looked at).
+- On the console since 2026-12-27, by FTP with the user's go: the folder renamed `/switch/wc14-nx` -> `/switch/brazuca-nx` (all its files and saves in it), `brazuca-nx.nro` + `brazuca.toml` read back identical.
+  70 stays there as `renut.nro` + `wc14.toml`; 66 to 69 too.
 - To see on the console: the four pads through a whole match and no profile question; A in the walk-in; the icon and title; "[apm] ... asked for the handheld mode -> 0x0" when started docked, and the clocks once undocked;
   a goal with the celebrations' switch; the controllers screen from the menu, docked.
 
