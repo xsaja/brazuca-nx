@@ -1129,6 +1129,19 @@ The user: better, the slow moments could be counted; sound good. Slow at a corne
   - fixed_ctx_check names one more than in 64: `Wc14StereoVoice calls sub_8393AC80`. It is no longer inlined there; it neither reads nor writes x27, and sub_8393AC80 is its caller: x27 passes through. Harmless.
   - Objects with 4 KB blocks of zeros: register_file.cpp and imgui_demo.cpp, the same blocks in both builds: their data, no damage.
 
+### Run 66 on the console (2026-12-26, handheld, a whole match): 29.5 of 30, and what is left
+
+The user: "very satisfying"; short hitches at nine moments (duels shoulder to shoulder, corners, crowds at the box). Their clock is ~6 minutes ahead of the console's; the match's clock places them. renut_002.log is the run
+(renut_001* are session 65's).
+
+- **29.51 steps a second in unbroken play** (60 lines of 10 s; 64: 29.18), lines under 29: 10 % for 29; the lowest 26.9, none like 64's 9.9 and 11.2 at the stands. No hang, no error, no slow read while playing.
+- **The new profile by itself shows no gain in the steps:** against 64's lines WITH the balance (29.52, 26 lines) 66 has 29.37 (63 lines, the same filter): -0.15, chance gives as much 32 % of the time. Main's own ms a step 26.5 -> 25.9.
+  What made the run better than 64 is the balance on all the time and the late input off (out/t/pgo6466.py, cmp66.py).
+- **The nine moments** (out/t/why66.py) are lines where a step takes over 33 ms: the picture stays at 60 (but near corners with a cut), the GPU at 12 ms. The strongest: the corner at 29', 27.3 with a second of 21.5 and a step of 65 ms. The one at
+  7' hardly shows (30.0). Two more not noted: 32' (28.0) and 76' (26.9, the lowest).
+- **The 15 slowest lines against the 30 best:** a step 31.7 ms for 27.2; +2.1 ms of Main's own work and +2.3 of waiting. The workers, the frame's thread, the sound and the GPU: the same in both. The waiting grows with the work (0.32 ms a ms, r 0.69).
+- **Next, no console needed:** which functions of Main grow in the steps with a duel or a crowd (the PC, samples by step, long ones against short ones); then natives for those. And the stands' copies (GPU), from PES18-NX.
+
 ### PES18-NX read for what serves here (2026-12-26)
 
 github.com/JohnJames29/PES18-NX (v0.98.0, 5744b694, GPL-3.0; the same base as this port; the user's friend pointed at it). Its docs: pes18-smooth60-ledger.md,
