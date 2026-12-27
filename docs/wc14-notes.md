@@ -1170,6 +1170,7 @@ pes18-gpu-60.md, pes18-stable60.md, pes18-bottleneck-report.md. It reaches 59.9 
 - **Memory at 1600 MHz in handheld:** `wc14_handheld_ram_1600` (off; menu row; needs a restart). apm's own configuration 0x92220007 (GPU 460.8 + 1600) in place of 0x92220008
   (1331.2), which switch_apm.cpp chose on purpose. M there: 16.5 -> 14.8 ms of GPU. All our handheld runs were at 1331.2. **No gain for the CPU to expect:** the render thread
   took 4.27 / 4.48 / 4.38 / 4.28 ms a frame in runs 51, 52, 55, 56 (docked, 1600) and 4.28 / 4.28 in 53 and 57 (handheld, 1331); different matches and builds.
+  **Wrong for the match's thread, by run 69 (2026-12-27, below):** docked, at equal draws a frame, its CPU per step is 7 % less than in 68 at the same 1020 MHz. To try in handheld.
 - **The command stage above the audio threads:** `banjo_deko3d_command_stage_priority = 43` (0x2B; our default 0x2E is the XMA decoder's priority too). M there, inside one match:
   the stage late 16 ms or more 17 times -> 0. Here, windows with the render thread waiting 20 ms or more for the stage's last present: 57: 28, 58: 5, 59: 63, 60: 9, 62: 5, 63: 13 (up to
   160 ms in the match), 64: 3, all in its first half minute. Toml only: for the definitive build.
@@ -1328,11 +1329,21 @@ The user does not remember hearing cuts in run 68 and wants them measured, twice
 
 Same filter as before (continuous play, `out/t/cmp69.py`): 66 = 29.51 steps/s, 68 = 29.54, **69 docked = 29.96** of 30; none of its 65 windows under 29 (68: 9 of 64). Steps over 33 ms 8 % (22 %), a step
 26.7 ms (29.6), the thread's own CPU 23.3 (25.1). fps 59.7. 66 and 68 were handheld: docked the memory runs at 1600 MHz (1331) and the GPU at 768 (460.8), the CPU at 1020 in both, so the gain
-is the dock's, not the build's; handheld 69 has not been measured. The user put MSAA at 2x in the menu: the GPU's frame 9.6 ms.
+is most likely the dock's, not the build's; handheld 69 has not been measured. The user put MSAA at 2x in the menu: the GPU's frame 9.6 ms.
+- At equal draws a frame (68 -> 69), Main's CPU per step: under 420 draws 24.6 -> 22.9 ms, 420-450 25.0 -> 23.7, 450-480 25.3 -> 23.5, over 480 25.8 -> 23.0 (whole: 25.11 +- 0.18 -> 23.34 +- 0.17; 66:
+  25.57 +- 0.19). So not a lighter match. The CPU clock is the same; what the dock changes for this thread is the memory (and a GPU that holds it for less time). Handheld can have that memory:
+  `wc14_handheld_ram_1600`, the console's own mode, in the menu as "Memoria rápida en portátil", never played with. To measure in run 70, against 68's handheld 29.54.
 - The side selection passed (68 closed there, docked, twice). The controllers screen (menu -> "Mandos") was not opened: still untried on the console.
 - Silences: the profiler counts 0 (68: 27, 67: 37). The sound watch, the second count: one, 14 ms, 07:42:27, DRY (the queue empty, 47 ms between two blocks) while the match loaded; none in play.
   Why the others are gone is not known: the build changed nothing there but the watch. Dock or build: only a handheld run of 69 tells.
 - What is left slow: 07:58:35 (28.6 steps/s, slowest second 23.1, the half's clock 35:38) and two at the match's load.
+
+### Build 70 (2026-12-27, a6e5f877, sha1 c471935a): the Unlocks tab, not played yet
+
+69 plus the unlocks; the same profile (pgo-inplace-67) and generated code but the one call in renut_recomp.219.cpp; 30 minutes, five files compiled. In the linked program the four hooks are the ones called
+(the celebrations' is inlined in 830DFF58). `out/t/wc14_prueba70.toml` = the console's own after run 69 (MSAA 2x, the user's) + the `wc14_unlock_*` keys, off, + `wc14_unlock_log = true`.
+To do with it: handheld, two like matches, the second with "Memoria rápida en portátil" (the game started again, in handheld: apm's configuration is set once at the start); a goal with the celebrations' switch on;
+the controllers screen from the menu, docked; the look of the tab.
 
 ## What is locked in the game and by what (2026-12-27; app/src/wc14_unlocks.cpp, for build 70)
 
