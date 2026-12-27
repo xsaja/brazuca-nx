@@ -1,9 +1,10 @@
 # brazuca-nx
 
-**2014 FIFA World Cup Brazil** (Xbox 360) on the Nintendo Switch, as native homebrew. The game's code is statically
-recompiled with [ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled for the Switch, and its Direct3D calls are
-drawn directly on the Switch GPU's own API, deko3d, by [reNut](https://github.com/masterspike52/reNut)'s Direct3D-level
-renderer. No overclock is needed.
+**2014 FIFA World Cup Brazil** (Xbox 360) on the Nintendo Switch, as native homebrew: no emulator. The game's code is
+statically recompiled with [ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled for the Switch. Its graphics go
+through the renderer of [reNut](https://github.com/masterspike52/reNut), a PC port of another Xbox 360 game, which takes the
+game's Direct3D calls; [ChanseyIsTheBest](https://github.com/ChanseyIsTheBest)'s ports adapted it to draw with
+[deko3d](https://github.com/devkitPro/deko3d), devkitPro's graphics library for the Switch. No overclock is needed.
 
 > [!IMPORTANT]
 > This repository contains **no game data**. You need your own copy of the Xbox 360 disc and its title update 1. The four
