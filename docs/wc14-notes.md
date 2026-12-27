@@ -1212,6 +1212,9 @@ save next to nothing, but for one. What did turn up is that natives we already h
   is `pgo-inplace-67` (not in git, like the others); `pgo-inplace` is as it was. The compiler accepts it in the 12 shards.
 - **Also:** one step of Newton for the reciprocal root (`RENUT_RSQRT_ONE_STEP`; nearer the console's own values: 92.7 % the same bits for
   91.5 %), and the census call that every repeated block made with the census off (~356,000 a second) is gone.
+- **On the PC (TU1, a real match to the 9th minute, no guard):** 30.1 steps of 30, no crash, 300,000 searches in the native and one left to the
+  original. The guard of the PC switches sub_82F63E40 off for r4, a register its callers do not read. The calls inside the copies are the
+  Switch's only: run 67 is their first. Built 2026-12-27 (pgo-inplace-67, 144,967,877 bytes); not played yet.
 
 ## The black stands: the crowd is a resolve the CPU reads
 
