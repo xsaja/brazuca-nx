@@ -1,12 +1,16 @@
-# wc14-nx for the Switch: your options. Every other setting is built into the NRO
-# (app/wc14_switch_defaults.toml). Delete this file and the game writes it again at the next start.
+# brazuca-nx for the Switch: your options. Every other setting is built into the NRO
+# (app/wc14_switch_defaults.toml), and most of these are in the menu too (L3 + R3). Delete this file and the game writes it again at the next start.
 
 # Samples per pixel of the game's edge smoothing (MSAA): 1 (off, the default until tested), 2 or 4.
 # Fewer gives rougher edges and less GPU work.
 msaa_level = 1
 
-# Frame rate cap: "Off" (the game's own, uncapped as on the Xbox 360) or "30".
-frame_cap = "Off"
+# Frame rate: "Auto" (60 in play, 30 in the scenes the game itself runs at 30), "60", "30" or "Off" (uncapped).
+frame_cap = "Auto"
+
+# Handheld: the memory at 1600 MHz, one of the console's own modes (not an overclock). The match runs closer to its full speed;
+# it uses more battery. false: 1331 MHz. Applies when the game is started again.
+wc14_handheld_ram_1600 = true
 
 # Language (the console's language code; 1 = English).
 user_language = 1

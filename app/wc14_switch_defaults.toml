@@ -245,7 +245,7 @@ ssasr_oob_triangles = false
 # wc14-nx (2026-12-24, console runs 51 to 55, docs/wc14-notes.md): the priorities and cores the match was measured with; until
 # run 56 only the SD card's wc14.toml had them. They go together: the sound thread (0x39) must stay ahead of the frame thread
 # (58 = 0x3A), which is ahead of the game's workers (0x3B).
-switch_thread_priorities = "@8396BE50=0x2D,@8396BEB0=0x2D,XMA Decoder=0x2E,Audio DSP=0x39"
+switch_thread_priorities = "Audio Worker=0x2A,@8396BE50=0x2A,@8396BEB0=0x2A,XMA Decoder=0x2E,Audio DSP=0x39"
 switch_thread_cores = "@8396BE50=0x8,@8396BEB0=0x8"
 wc14_wake_priority = 56
 wc14_frame_priority = 58
@@ -260,3 +260,43 @@ wc14_front_end_core3 = true
 wc14_core_balance = true
 # wc14-nx (2026-12-25, the user): true: the game mixes its sound in 2 channels from the start (cpu/wc14_stereo_plan.h). Not bit for bit.
 wc14_audio_stereo = false
+
+# 2026-12-27, before release 1.0.0: what runs 14 to 70 settled and only the test console's toml had (docs/wc14-notes.md says which run
+# settled each). A player's fresh file has none of them: without this block a new install ran without these natives, thread
+# priorities and fixes, and with the texture dump on (wc14_writeback_dump's own default is 16).
+frame_cap_catch_up = 3
+wc14_writeback_dump = 0
+banjo_fence_waits_exports = true
+renut_read_waits_exports = true
+bad_call_skip_sites = "838D2A98"
+wc14_hand_audio_fir = true
+renut_gpu_profile_counters = false
+wc14_crowd_diag = false
+renut_depth_float_no_stencil = false
+wc14_repeat_census = false
+wc14_frame_priority_ab_s = 0
+wc14_match_priority_ab_s = 0
+wc14_front_end_core3_ab_s = 0
+wc14_hand_bones = true
+wc14_hand_curves = true
+wc14_hand_pose = true
+wc14_hand_runs = true
+wc14_hand_moves = true
+wc14_job_wake = true
+switch_yield_wake_on_progress = true
+wc14_late_step = true
+wc14_hand_audio_bus = true
+wc14_hand_audio_gain = true
+wc14_hand_audio_ahead = true
+audio_xma_direct_decode = true
+wc14_core_balance_reserve = 6
+wc14_core_balance_most = 50
+wc14_core_balance_ab_s = 0
+banjo_deko3d_command_stage_priority = 43
+banjo_deko3d_command_stage_poll_rest_us = 0
+thread_alertable_slice_ms = 50
+wc14_switch_buttons = true
+wc14_controllers_on_sides = false
+input_lr_zr_controllers = false
+# The console's own handheld profile with the memory at 1600 MHz: run 70, the match at 29.84 steps a second instead of 28.91.
+wc14_handheld_ram_1600 = true

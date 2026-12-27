@@ -12,15 +12,15 @@ $rdcDir = if ($env:RENDERDOC_DIR) { $env:RENDERDOC_DIR } else { "D:\Banjo kazooi
 $ryu = "D:\New folder\Ryubing-src\ryubing\build\Ryujinx.exe"
 $data = "D:\New folder\ryu-data\katamari"
 $sd = Join-Path $data "sdcard\switch\katamari-nx"
-$nro = Join-Path $sd "wc14-nx.nro"
+$nro = Join-Path $sd "brazuca-nx.nro"
 $out = Join-Path $root "out\emu_runs\$Name"
 if (Get-Process -Name Ryujinx -ErrorAction SilentlyContinue) { Write-Output "a Ryujinx is running (another port's?): not starting"; exit 2 }
 $os = Get-CimInstance Win32_OperatingSystem
 $freeCommit = $os.FreeVirtualMemory / 1MB
 if ($freeCommit -lt $MinCommitGB) { Write-Output ("free commit memory {0:N1} GB < {1} GB: not starting" -f $freeCommit, $MinCommitGB); exit 3 }
 # ilomilo-nx (2026-11-25; renut-ultimate port 291): the SD's own toml is saved and put back after the run.
-$sdToml = Join-Path $sd "wc14.toml"
-$savedToml = Join-Path $sd "wc14.toml.saved"
+$sdToml = Join-Path $sd "brazuca.toml"
+$savedToml = Join-Path $sd "brazuca.toml.saved"
 if ($Toml) { if (Test-Path $sdToml) { Copy-Item $sdToml $savedToml -Force }; Copy-Item $Toml $sdToml -Force }
 New-Item -ItemType Directory -Force $out | Out-Null
 $logs = Join-Path $sd "logs"

@@ -514,7 +514,7 @@ endif()
 # renut-ultimate (2026-11-20, port 193): the game's name in the build stamp (src/build_stamp.cpp) and the NRO's title. A
 # port sets its own here.
 # wc14-nx (2026-12-05): the short name, not the game's trademarked title (docs/wc14-notes.md, "Decisions").
-set(RENUT_GAME_NAME "wc14-nx")
+set(RENUT_GAME_NAME "brazuca-nx")  # 2026-12-27, the user: the project's name from now on (before: wc14-nx; the keys and sources keep wc14_)
 # 2026-12-27 (the user: "the game's icon should say the game's official name, not the project's"): the title under the icon.
 set(RENUT_GAME_TITLE "2014 FIFA World Cup Brazil")
 
@@ -695,7 +695,7 @@ endif()
 # banjo-nx (2026-10-17): Ryujinx starts NROs without argv[0]; the SDK then takes the NRO's usual place on the SD
 # (sdk/src/core/filesystem_posix.cpp). A console's hbloader always passes the path, so nothing changes there.
 if(REXGLUE_PLATFORM_SWITCH AND TARGET rexcore)
-    target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/wc14-nx/wc14-nx.nro")
+    target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/brazuca-nx/brazuca-nx.nro")
 endif()
 
 # banjo-nx (2026-10-16): Renut's Direct3D-level renderer as a second renderer, chosen at boot (banjo_renderer = "renut";
@@ -1779,9 +1779,9 @@ if(REXGLUE_PLATFORM_SWITCH)
         endif()
     endif()
     # katamari-nx (2026-11-02, the user: only these settings in the toml, the rest hardcoded; sa2-nx's design): the fixed
-    # settings compiled in (src/renut_app.h BuiltInConfig), and the player's wc14.toml, written next to the NRO when
+    # settings compiled in (src/renut_app.h BuiltInConfig), and the player's brazuca.toml, written next to the NRO when
     # it is missing (DefaultConfigFile). WC14_BUILTIN_CONFIG=OFF: test builds that read a full renut.toml.
-    option(WC14_BUILTIN_CONFIG "Switch: the fixed settings compiled in, the player's options in wc14.toml" ON)
+    option(WC14_BUILTIN_CONFIG "Switch: the fixed settings compiled in, the player's options in brazuca.toml" ON)
     if(WC14_BUILTIN_CONFIG)
         # ssasr-nx (2026-11-28; port 394): both files parsed here as the runtime will (strict TOML: Python's tomllib). The
         # runtime loads the fixed settings before its log is up, so a file it refuses (a key set twice, say) is refused

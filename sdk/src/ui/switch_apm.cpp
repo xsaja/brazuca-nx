@@ -233,6 +233,15 @@ extern "C" void RexSwitchApmApply(void) {
     std::fprintf(stderr, "[apm] could not read the performance mode; nothing is touched\n");
     return;
   }
+  if (mode != ApmPerformanceMode_Normal && g_prefer_ram_1600.load(std::memory_order_relaxed)) {
+    // brazuca-nx (2026-12-27): a game started docked stayed on the default handheld profile (GPU 307.2, memory 1331.2) once
+    // undocked. apm keeps one configuration for each mode, so the handheld one can be given now; it changes nothing while docked,
+    // and there is no clock to check (this profile's memory clock is the one asked for).
+    const Result rc = apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, 0x92220007u);
+    std::fprintf(stderr, "[apm] the console is docked (mode %d): 0x92220007 (GPU 460.8, memory 1600) asked for the handheld mode -> 0x%X\n",
+                 int(mode), unsigned(rc));
+    return;
+  }
   if (mode != ApmPerformanceMode_Normal) {
     std::fprintf(stderr, "[apm] the console is docked (mode %d): nothing is requested\n", int(mode));
     return;

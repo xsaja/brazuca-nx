@@ -750,12 +750,12 @@ std::vector<Setting> MakeSettings(const std::string& file) {
     Setting x;
     x.label = spanish ? "Memoria rápida en portátil" : "Fast memory in handheld";
     x.key = "wc14_handheld_ram_1600";
-    x.help = spanish ? "En portátil, la memoria va a 1600 MHz en vez de a 1331. Es un modo oficial de la consola, no overclock: da más "
-                       "margen a la gráfica y gasta algo más de batería. Se aplica al reiniciar el juego."
-                     : "In handheld the memory runs at 1600 MHz instead of 1331. One of the console's own modes, not an overclock: it gives "
-                       "the graphics chip more room and uses some more battery. Applies when the game is started again.";
+    x.help = spanish ? "En portátil, la memoria va a 1600 MHz en vez de a 1331. Es un modo oficial de la consola, no overclock: el partido va "
+                       "más cerca de su velocidad completa y gasta más batería. Se aplica al reiniciar el juego."
+                     : "In handheld the memory runs at 1600 MHz instead of 1331. One of the console's own modes, not an overclock: the "
+                       "match runs closer to its full speed and it uses more battery. Applies when the game is started again.";
     x.choices = {C(Tr(C_OFF), "false", "false"), C(Tr(C_ON), "true", "true")};
-    x.default_choice = 0;
+    x.default_choice = 1;
     x.restart = true;
     s.push_back(std::move(x));
   }

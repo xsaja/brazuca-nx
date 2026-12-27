@@ -54,6 +54,7 @@ void Enable();  // blur-nx (2026-11-17, #220; renut-ultimate port 151): src/blur
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -103,7 +104,7 @@ public:
     }
 
     // katamari-nx (2026-11-02, sa2-nx's design): the Switch build's fixed settings, compiled in and applied before
-    // wc14.toml, which holds only the player's options (a key added there still overrides these: test runs).
+    // brazuca.toml, which holds only the player's options (a key added there still overrides these: test runs).
     std::string_view BuiltInConfig() const override {
 #if defined(WC14_BUILTIN_CONFIG)
         return kWc14BuiltInConfig;
@@ -111,7 +112,7 @@ public:
         return {};
 #endif
     }
-    // Without a wc14.toml next to the NRO, the player's default one is written there.
+    // Without a brazuca.toml next to the NRO, the player's default one is written there.
     std::string_view DefaultConfigFile() const override {
 #if defined(WC14_BUILTIN_CONFIG)
         return kWc14PlayerConfig;
@@ -381,13 +382,35 @@ public:
         renut::bolt::Stop();
     }
 
+    // brazuca-nx (2026-12-27, the project's new name): brazuca.toml next to the NRO. A folder of the builds before (wc14.toml only)
+    // keeps its options: the file is copied once under the new name, and the old one stays for going back to such a build.
+    static std::filesystem::path PlayerConfigPath(const std::filesystem::path& folder) {
+        const auto file = folder / "brazuca.toml", old = folder / "wc14.toml";
+        std::error_code ec;
+        if (std::filesystem::exists(file, ec) || !std::filesystem::exists(old, ec)) return file;
+        std::string text;
+        std::FILE* in = std::fopen(old.string().c_str(), "rb");
+        if (!in) return file;
+        char block[4096];
+        for (size_t n; (n = std::fread(block, 1, sizeof(block), in)) > 0;) text.append(block, n);
+        const bool read = !std::ferror(in);
+        std::fclose(in);
+        if (!read || text.empty()) return old;
+        std::FILE* out = std::fopen(file.string().c_str(), "wb");
+        if (!out) return old;
+        const bool written = std::fwrite(text.data(), 1, text.size(), out) == text.size();
+        if (std::fclose(out) == 0 && written) return file;
+        std::remove(file.string().c_str());  // half a file would lose the options
+        return old;
+    }
+
     // A game_root folder next to the executable is used when no path was given.
     // On the Switch that is sdmc:/switch/katamari-nx/game_root (the extracted disc).
     void OnConfigurePaths(rex::PathConfig& paths) override {
 #if defined(WC14_BUILTIN_CONFIG)
         // The player's settings file. Not renut.toml: the test builds' full one, left on an SD card, would override
         // every built-in setting.
-        paths.config_path = rex::filesystem::GetExecutableFolder() / "wc14.toml";
+        paths.config_path = PlayerConfigPath(rex::filesystem::GetExecutableFolder());
 #endif
         if (paths.game_data_root.empty()) {
             const auto folder = rex::filesystem::GetExecutableFolder();
