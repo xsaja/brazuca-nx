@@ -1336,6 +1336,8 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
 - The side selection passed (68 closed there, docked, twice). The controllers screen (menu -> "Mandos") was not opened: still untried on the console.
 - Silences: the profiler counts 0 (68: 27, 67: 37). The sound watch, the second count: one, 14 ms, 07:42:27, DRY (the queue empty, 47 ms between two blocks) while the match loaded; none in play.
   Why the others are gone is not known: the build changed nothing there but the watch. Dock or build: only a handheld run of 69 tells.
+- Two more short docked sessions of 69 the same day (08:05, 5 minutes, a second player on a single Joy-Con; 08:12, 3 minutes; `FWC 14/69b`): the side selection passed again both times, no error, the match at
+  about 30 steps/s, one silence of 6 ms.
 - What is left slow: 07:58:35 (28.6 steps/s, slowest second 23.1, the half's clock 35:38) and two at the match's load.
 
 ### Build 70 (2026-12-27, a6e5f877, sha1 c471935a): the Unlocks tab, not played yet
@@ -1344,6 +1346,7 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
 (the celebrations' is inlined in 830DFF58). `out/t/wc14_prueba70.toml` = the console's own after run 69 (MSAA 2x, the user's) + the `wc14_unlock_*` keys, off, + `wc14_unlock_log = true`.
 To do with it: handheld, two like matches, the second with "Memoria rápida en portátil" (the game started again, in handheld: apm's configuration is set once at the start); a goal with the celebrations' switch on;
 the controllers screen from the menu, docked; the look of the tab.
+On the console since 2026-12-27 09:07, by FTP, read back identical; 69 kept there as `renut_69.nro` + `wc14_69.toml`.
 
 ## What is locked in the game and by what (2026-12-27; app/src/wc14_unlocks.cpp, for build 70)
 
