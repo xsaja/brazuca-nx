@@ -1324,6 +1324,23 @@ The user does not remember hearing cuts in run 68 and wants them measured, twice
 - `out/t/wc14_prueba69.toml` (from the console's own, with the user's MAKO filter): `wc14_sound_watch = true`, `wc14_controllers_on_sides = false`,
   `banjo_deko3d_command_stage_poll_rest_us = 0`. Not built: the changed files alone compile for the Switch.
 
+## What is locked in the game and by what (2026-12-27, read from the code and the disc; nothing written yet)
+
+The user asked for an option in the L3+R3 menu that opens the locked things. TU1's addresses. Scripts: `out/t/fx.py`, `xref.py`, `db.py`, `ul_*.py`.
+
+- **Match phases in the quick match** ("You must unlock this match type to play it", quicksettings.big). Seven bytes in the profile, +740..746; its constructor sub_8306C630 opens the
+  first three and leaves four closed, unless the setting `UNLOCK_ALL_PRES_LEVELS` is on. sub_827B3E60 opens one by the match's type: 5 -> 743, 4 -> 744, 3 -> 745, 1 -> 746
+  (read as round of 16, quarter, semi, final: not seen in a run). The menu asks through `GetPresentationLevelsUnlockStatus` (sub_82DB03A0).
+- **The EAS FC catalogue.** One class answers (vtable 820501DC): +16 makes the key, +24 is sub_826338E0. Key kind 1 (a catalogue number, `powid`) -> sub_826336A0 asks the online service
+  and says no without it. Kind 2 (type, id) -> sub_826333B0, a table of 153 at 8204F5E8 against bits of the profile (hair, boots, traits of the created player).
+  Behind catalogue numbers, all of it on the disc: 33 kits (24 classic ones of 11 teams, and the three of Classic XI, Adidas and Adidas Young Guns), 8 balls (92 to 99), 23 boots, and
+  the six country campaigns of Story of Qualifying (600 England, 601 France, 602 Italy, 603 Germany, 604 Spain, 605 USA; data/challenges in data3.big).
+- **Goal celebrations:** sub_8307F1D0, open at once with the game's own setting `UNLOCK_ALL_UCC`.
+- **In a chain:** those campaigns' scenarios open one after another (data/challenges/locked.csv).
+- **Not on the disc:** Story of Finals (its scenarios were downloaded every match day; `NUMBER_OF_DOWNLOADED_SCENARIOS`). The "Assets" DLC is 64 KB with no file names in it.
+- The settings are read by sub_823D27C0(settings, name, default, ...): a hook there can answer the two UNLOCK_ALL names. The profile's own constructor runs before a save is loaded, so for the
+  phases the menu's question is the better place.
+
 ## The black stands: the crowd is a resolve the CPU reads
 
 In a match the stands behind the advertising boards were black where the crowd should be. The stands are one draw
