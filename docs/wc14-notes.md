@@ -1370,7 +1370,17 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
   own default is 16). They are in `app/wc14_switch_defaults.toml` now. What still differs from the user's own file is choice or test only: MSAA, stereo, the MAKO filter, unlocks, logs, the sound watch.
 - `wc14_handheld_ram_1600` on by default (run 70). Started docked, the same profile is now asked for the handheld mode too (`switch_apm.cpp`; apm keeps one configuration a mode): before, a game started docked and then undocked
   stayed at GPU 307.2 / memory 1331.2. Not tried on the console yet: look for "asked for the handheld mode -> 0x0" in rex_stderr.log.
-- `app/wc14_switch.toml` (the player's first file) says `frame_cap = "Auto"`. Its `user_language = 1` does nothing: `language` (default "System", the console's own) goes first. To replace by `language` before the release.
+- `app/wc14_switch.toml` (the player's first file) says `frame_cap = "Auto"`. Its `user_language = 1` did nothing (`language`, default "System", the console's own, goes first): replaced by `language` after build 71.
+
+### Run 71 on the console (2026-12-27 10:21, `FWC 14/71`, 3 minutes, a Joy-Con pair and a Pro Controller): the dock change works
+- No crash, no error of ours. Title and icon seen on sphaira's forwarder page (capture 10:19). One match, 7:35 of the half's clock: 29.8 to 30.1 steps/s, 60.0 fps; 57 in the three windows around the changes of mode.
+- **Started docked, taken out at 10:24:31, put back at 10:24:45, in the match:** "asked for the handheld mode -> 0x0", then GPU 460.8 / memory 1600.0 in hand and 768 / 1600 back in the dock. 30.1 steps/s in hand.
+- Short silences: 10. Five are the changes of mode (33 ms going out, 13 + 5 + 22 + 26 coming in); four within 75 ms (40 ms in all) 1.4 s after the L3+R3 menu opened, with 7-8 slow answers of the decoder; one at the match's load.
+  Four menu openings in runs 69 and 70 had none (`out/t/menusil.py`): the cause of those four is not known.
+- The walk-in's 30 fps scene: 22 s (123 s in 69b, where it could not be skipped; 29 in 70): it was cut short. Which button did it is not in the log.
+- The profile's question: the log cannot tell. The second pad came at 10:22:25 and the game went on to the menu's film at 10:22:31.
+- The menu took `a = ""` out of `[input_p1]`: it removes a key left at its default. As meant.
+- For the next build: VERSION 1.0.0 (the user saw 0.0.1 on the NRO), and `language = "System"` in the player's first file in place of `user_language`, which did nothing.
 
 ### Build 71 (2026-12-27, 3c20115c, sha1 911ba0b4): brazuca-nx, the profile for every controller, the fast memory by default
 - 33 minutes with 3 jobs. Title, icon, names and the built-in settings read back from the NRO. `out/t/brazuca_prueba71.toml` = the console's own after run 70, same 75 keys.

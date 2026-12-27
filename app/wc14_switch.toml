@@ -12,8 +12,8 @@ frame_cap = "Auto"
 # it uses more battery. false: 1331 MHz. Applies when the game is started again.
 wc14_handheld_ram_1600 = true
 
-# Language (the console's language code; 1 = English).
-user_language = 1
+# Language: "System" (the console's own), "English", "French" or "Spanish" (the ones on the disc). In the menu too.
+language = "System"
 
 
 # Face buttons by letter, as on the Switch (A is A, X is X; wc14-nx 2026-12-07, the user's choice). true = by position, as on an Xbox pad (bottom = A).
