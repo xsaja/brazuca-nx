@@ -24,6 +24,10 @@ input_joycon_sideways = true
 # With it, a single Joy-Con's stick is turned for the sideways grip.
 input_joycon_sideways_stick = true
 
+# Log, in the logs folder next to the game: "warn" (errors and warnings), "info" (everything: to report a problem; it costs some
+# performance) or "off". In the menu too.
+log_level = "warn"
+
 # Button mapping for each player: the Switch buttons that press each Xbox button. Empty = default.
 # Buttons: A B X Y L R ZL ZR PLUS MINUS LSTICK RSTICK UP DOWN LEFT RIGHT SL SR NONE. Example: a = "B, ZR"
 

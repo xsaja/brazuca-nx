@@ -1629,7 +1629,9 @@ void ProfilerMain(void*) {
   }
   // banjo-nx (2026-11-01, the public build; port 230): rex_profile.log only with logging on (log_level not "off"),
   // or with stack sampling; port 193's copy of the last one only then too.
-  g_write_reports = rex::cvar::GetFlagByName("log_level") != "off" || sample_stacks;
+  // brazuca-nx (2026-12-27): "warn", a release's level from 1.0.0 on, writes none either: only info and below, as the 10 s lines.
+  const std::string log_level = rex::cvar::GetFlagByName("log_level");
+  g_write_reports = log_level == "info" || log_level == "debug" || log_level == "trace" || sample_stacks;
   g_perf_add_on.store(g_write_reports, std::memory_order_relaxed);  // port 459
   // Port 193 (TFU-nx's): the last launch's report kept as rex_profile.prev.log, and the build stamp first.
   if (g_write_reports) {

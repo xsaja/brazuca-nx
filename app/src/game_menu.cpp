@@ -759,6 +759,23 @@ std::vector<Setting> MakeSettings(const std::string& file) {
     x.restart = true;
     s.push_back(std::move(x));
   }
+  // brazuca-nx (2026-12-27, the user: "in the menu, add info to the log level, so people do not have to touch the toml"): the log a
+  // report of a problem needs. "warn" is the release's (the errors and warnings, one small file a run); "info" writes everything,
+  // from the next start on so that it is whole.
+  if (rex::cvar::GetFlagInfo("log_level")) {
+    const bool spanish = g_lang == 4;
+    Setting x;
+    x.label = spanish ? "Registro (log)" : "Log";
+    x.key = "log_level";
+    x.help = spanish ? "Para avisar de un fallo: elige Completo, reinicia el juego, repite el fallo y envía la carpeta logs, que está junto "
+                       "al juego en la SD. Después vuelve a Normal: el completo gasta algo de rendimiento."
+                     : "To report a problem: choose Full, start the game again, make the problem happen and send the logs folder, next to "
+                       "the game on the SD card. Then go back to Normal: the full log costs some performance.";
+    x.choices = {Q("Normal (warn)", "warn"), Q(spanish ? "Completo (info)" : "Full (info)", "info")};
+    x.default_choice = 0;
+    x.restart = true;
+    s.push_back(std::move(x));
+  }
   // wc14-nx (2026-12-27): the console's controllers screen (wc14_controllers.cpp). The game speaks English and Spanish: so does the row.
   {
     const bool spanish = g_lang == 4;

@@ -1307,10 +1307,10 @@ bool Deko3DProgressLine(const char *message) {
 void InstallShaderCache() {
   // The back end's messages into this log (plume writes them to stderr otherwise), and into deko3d.log next to the NRO,
   // flushed at each line: the log's buffer is lost when the process dies. katamari-nx (2026-11-02): not with
-  // log_level "off" (the user's PGO build: only the crash logs).
-  static FILE *diag = REXCVAR_GET(log_level) == "off"
-                          ? nullptr
-                          : std::fopen(NextToExecutable("deko3d.log").string().c_str(), "w");
+  // log_level "off" (the user's PGO build: only the crash logs). brazuca-nx (2026-12-27): nor with "warn" (a release's level).
+  static const bool detailed = REXCVAR_GET(log_level) == "info" || REXCVAR_GET(log_level) == "debug" ||
+                               REXCVAR_GET(log_level) == "trace";
+  static FILE *diag = detailed ? std::fopen(NextToExecutable("deko3d.log").string().c_str(), "w") : nullptr;
   static std::mutex diag_mutex;
   static const bool writer = REXCVAR_GET(banjo_deko3d_log_writer);  // port 161
   DiagLogWriter::Instance().Open(diag);

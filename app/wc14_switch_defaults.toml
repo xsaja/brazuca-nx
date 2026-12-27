@@ -19,8 +19,11 @@ disable_msaa = false
 # port settles"). The player's wc14.toml (app/wc14_switch.toml) sets it too and overrides this.
 msaa_level = 1
 banjo_shader_misses = ""
-log_level = "off"
-log_file_writer = false
+# brazuca-nx (2026-12-27, the user): "warn" from 1.0.0 on (errors and warnings, a small file a run, the last 20 runs); the menu's "Log"
+# row turns "info" on for a report of a problem. "off": only the crash logs.
+log_level = "warn"
+log_file_writer = true
+log_keep_runs = 20
 switch_software_keyboard = true
 banjo_show_profiler = false
 banjo_show_fps = false

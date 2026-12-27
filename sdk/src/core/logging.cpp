@@ -93,6 +93,13 @@ REXCVAR_DEFINE_INT32(log_max_files, 20, "Log", "Max number of rotated log files 
     .range(1, 100)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// brazuca-nx (2026-12-27): with a log at every start (log_level "warn" in a release) the folder grew by a file a run for ever.
+REXCVAR_DEFINE_INT32(log_keep_runs, 0, "Log",
+                     "How many runs' logs stay in the logs folder: at a start, the numbered logs older than these are deleted "
+                     "(0 = all kept)")
+    .range(0, 1000)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 /*
  * log_async: write the log from a separate thread. Off by default: it made stutter much worse.
  *
@@ -370,6 +377,7 @@ std::filesystem::path NextSequentialLogPath(const std::filesystem::path& logs_di
   std::filesystem::create_directories(logs_dir);
 
   int max_seq = 0;
+  std::vector<std::pair<int, std::filesystem::path>> runs;  // log_keep_runs: each numbered log, its rotated parts too
   std::string prefix = std::string(app_name) + "_";
   std::error_code ec;
   for (const auto& entry : std::filesystem::directory_iterator(logs_dir, ec)) {
@@ -382,7 +390,16 @@ std::filesystem::path NextSequentialLogPath(const std::filesystem::path& logs_di
       auto [ptr, parse_ec] = std::from_chars(num_str.data(), num_str.data() + num_str.size(), num);
       if (parse_ec == std::errc() && ptr == num_str.data() + num_str.size())
         max_seq = std::max(max_seq, num);
+      // <name>_012.log, or <name>_012.1.log (a rotated part); nothing else is touched
+      if (parse_ec == std::errc() && entry.path().extension() == ".log" &&
+          (ptr == num_str.data() + num_str.size() || *ptr == '.'))
+        runs.emplace_back(num, entry.path());
     }
+  }
+  if (const int keep = REXCVAR_GET(log_keep_runs); keep > 0) {
+    for (const auto& [num, path] : runs)
+      if (num <= max_seq + 1 - keep)
+        std::filesystem::remove(path, ec);
   }
 
   return logs_dir / fmt::format("{}_{:03d}.log", app_name, max_seq + 1);
