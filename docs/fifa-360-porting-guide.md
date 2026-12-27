@@ -472,7 +472,7 @@ them in session 67 and not in others that had nearly as many.
 - **Changing between docked and handheld during a match** works, with a pause of up to half a second in the one
   session that tried it.
 - **Ready-made shaders.** Send them with the port: without them, the first match stops to compile. A session on a clean install
-  still found 9 new ones among 1,234. Take the console's own files back before a release.
+  still found 9 new ones among 1,234, and a later match 3 more. Take the console's own files back before a release.
 
 ---
 

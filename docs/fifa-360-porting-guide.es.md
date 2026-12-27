@@ -477,7 +477,7 @@ en la sesión 67 y no en otras que tenían casi los mismos.
   por sí solo se quedaba ahí al volver la cámara. Lo hace `frame_cap = "Auto"`.
 - **Pasar de dock a portátil en pleno partido** funciona, con una pausa de hasta medio segundo en la única sesión que lo probó.
 - **Shaders ya preparados.** Entrégalos con el port: sin ellos, el primer partido se detiene a compilar. Una sesión con instalación
-  limpia aún encontró 9 nuevos entre 1.234. Recupera los archivos de la propia consola antes de publicar.
+  limpia aún encontró 9 nuevos entre 1.234, y un partido posterior 3 más. Recupera los archivos de la propia consola antes de publicar.
 
 ---
 

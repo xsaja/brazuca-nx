@@ -1403,6 +1403,11 @@ pauses of the run before did not come back, and there was no dock change in this
 - Short silences by the profiler: 7 in 5 windows of 131 (13:01:37, 13:10:18, 13:12:22, 13:16:40, 13:20:59); 69: 0.
 - **Decided by the user (2026-12-27): stereo on by default**, in the code for build 73 (not built): `wc14_switch_defaults.toml` and the menu row's default (with the old one "Off"
   would not have been kept). The user's console has it in its toml already, the log back at `warn`. The console's three shader files, whole, the index with all 1,234: `out/t/ftp72b`, for the release.
+- **72c (2026-12-27, 13:34 to 13:59, docked, log at `warn`, stereo on, a whole match):** no error, no hang, back in the menus at the end. 5 frames over
+  100 ms, the longest 272 ms, before play or around the kick-off by its place in the count (frame 9,617); 72 had 8 (two of ~1 s), 72b 3 (178 ms). No new kind of
+  warning but one portrait the disc does not have (`heads\p....dds`). At `warn` the log has neither the match's speed nor the
+  sound's figures: **what the stereo mix gives in a clean install is still not measured.** 3 new shaders and 16,824 bytes of pipelines at the
+  end of the files: `out/t/ftp72c` (1,237 shaders, the index still at 1,234 until one more start) replaces `ftp72b` for the release.
 
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
 - The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are
