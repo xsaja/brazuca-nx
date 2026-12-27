@@ -1372,6 +1372,13 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
   stayed at GPU 307.2 / memory 1331.2. Not tried on the console yet: look for "asked for the handheld mode -> 0x0" in rex_stderr.log.
 - `app/wc14_switch.toml` (the player's first file) says `frame_cap = "Auto"`. Its `user_language = 1` did nothing (`language`, default "System", the console's own, goes first): replaced by `language` after build 71.
 
+### Build 72 = 1.0.0 (2026-12-27 11:44, c3492979, sha1 6e34db27): the log row, version 1.0.0
+- The PC restarted at 11:09 (Kernel-Power 41) in the link; nothing else was lost (`out/t/zerocheck.py` looks for emptied or zeroed files) and the link was run again: 29 minutes, **no corrected memory error**.
+- Against 71 function by function: 282,052 equal, 2,072 different (963 of the game's `__imp__` ones), many more than 70 -> 71 (57). Read (`out/t/fndis.py`, `out/t/fncause.py`): other registers, constants at other offsets, small functions
+  inlined or not (829A2xxx-829A4xxx), tails repeated or not; 789 of the 963 call exactly the same functions, 951 have the same float arithmetic, the rest one or two instructions of a repeated tail. The linker's own choices over the
+  whole program, not damage.
+- The package was made from it with the installer's own code (USA disc + TU1): 85 files, 6,263,082,405 bytes, each equal to the disc's, the update's and the build's. Left on the user's desktop to try a clean install.
+
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
 - The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are
   deleted at the start. A player with a problem sets Full, makes it happen again and sends the `logs` folder.
