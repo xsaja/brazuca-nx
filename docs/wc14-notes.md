@@ -1379,6 +1379,15 @@ is most likely the dock's, not the build's; handheld 69 has not been measured. T
   whole program, not damage.
 - The package was made from it with the installer's own code (USA disc + TU1): 85 files, 6,263,082,405 bytes, each equal to the disc's, the update's and the build's. Left on the user's desktop to try a clean install.
 
+**72 on the console, a clean install (2026-12-27, 12:17 to 12:46, docked, one run; the user):** the folder the installer makes, the
+old one renamed. It wrote its toml, index, saves (Settings, Tournament) and logs; no error, no hang, no crash. Log at `warn`, so no
+match speed: only the `[flash]` lines give frames and time (53.4 fps over 11 min of a match, its 30 fps scenes included). 8 frames
+over 100 ms in 83,000; two of about 1 s (1,074 at frame 19,038; 1,004 at 82,645), more than ever before. In 71 the ones of 308 and
+512 ms were an undock and a dock (the full log says so); whether these are the same, or HOME, is not known. The user's own choices in
+it: MSAA 2x, MAKO. 9 shaders and about 98 pipelines were made on the way (`out/t/ftp72`): **before publishing, take the console's
+three shader files again for the release** (after one more start, so the index covers them). The Squads / Assets were not in that
+folder yet (added to it at 12:25, after the copy): the first start of a clean install with them is still to be seen.
+
 ### The log in the menu, and the installer page (2026-12-27, for 1.0.0)
 - The L3+R3 menu has **Log** (*Registro*): Normal (`warn`, the default) or Full (`info`), for the next start. With warn or less the profile's reports (every 10 s) are not written either. `log_keep_runs = 20`: the older runs' logs are
   deleted at the start. A player with a problem sets Full, makes it happen again and sends the `logs` folder.
