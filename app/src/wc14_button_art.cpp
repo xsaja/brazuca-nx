@@ -2,7 +2,8 @@
 // side selection and the pictures of the pad are an Xbox 360's. Its loader of textures from memory (sub_836DB1E0: object, data, size)
 // gets each as an XPR2 file; the ones that tools/wc14_button_art.py drew over are known by a hash of their texels, and the blocks that
 // change are written into that file before the game makes the texture out of it. Nothing on disk is touched, and a game file with other
-// pictures (another disc, a mod) is left alone. A B X Y keep their letters: input_xbox_layout = false reads them by letter.
+// pictures (another disc, a mod) is left alone. A B X Y say the button that is pressed (2026-12-27): their own letter when the buttons go
+// by letter (input_xbox_layout = false), the letter the Switch has at that place when they go by position (kByPosition: A <-> B, X <-> Y).
 
 #include "wc14_controllers.h"
 
@@ -19,6 +20,10 @@
 REXCVAR_DEFINE_BOOL(wc14_switch_buttons, true, "Input",
                     "The game's button pictures with the names and the pad of a Switch (L R ZL ZR + -). false: the Xbox 360's, as on "
                     "the disc. Takes effect as each picture is loaded");
+#if REX_PLATFORM_WIN32
+// The Switch's input driver has the option (switch_input_driver.cpp); here it only changes the pictures, to look at them on the PC.
+REXCVAR_DEFINE_BOOL(input_xbox_layout, false, "Input", "The button pictures by position (PC: the pictures only)");
+#endif
 
 namespace {
 struct Block {
@@ -36,6 +41,7 @@ struct Picture {
 #else
 constexpr Block kNoBlock[1] = {};
 constexpr Picture kPictures[] = {{0, 0, kNoBlock, 0}};  // none: the pictures of the disc
+constexpr Picture kByPosition[] = {{0, 0, kNoBlock, 0}};
 constexpr uint64_t kSidesPad = 0;
 #endif
 
@@ -69,8 +75,14 @@ void Redraw(uint8_t* file, uint32_t size) {
     h = (h ^ Load(texels + i)) * 0x100000001B3ULL;
     h ^= h >> 29;
   }
-  for (const Picture& p : kPictures) {
-    if (p.hash != h || p.bytes != bytes) continue;
+  // Looked up by name: the option belongs to the Switch's input driver.
+  const Picture* place = nullptr;
+  for (const Picture& p : kByPosition) {
+    if (p.hash == h && p.bytes == bytes && rex::cvar::GetFlagByName("input_xbox_layout") == "true") place = &p;
+  }
+  for (const Picture& own : kPictures) {
+    if (own.hash != h || own.bytes != bytes) continue;
+    const Picture& p = place ? *place : own;
     if (h == kSidesPad) Wc14SidesLoaded();
     if (!REXCVAR_GET(wc14_switch_buttons)) return;
     for (uint32_t i = 0; i < p.count; ++i) {
@@ -79,7 +91,8 @@ void Redraw(uint8_t* file, uint32_t size) {
     }
     static std::atomic<uint32_t> n{0};
     const uint32_t k = n.fetch_add(1, std::memory_order_relaxed) + 1;
-    if (k <= 60) REXLOG_INFO("[wc14] button picture {:016X} drawn as a Switch's ({} blocks), number {}", h, p.count, k);
+    if (k <= 60) REXLOG_INFO("[wc14] button picture {:016X} drawn as a Switch's ({} blocks{}), number {}", h, p.count,
+                              place ? ", by position" : "", k);
     return;
   }
 }

@@ -48,9 +48,19 @@ start. The installer page does it.
 
 ## Controls
 
-The face buttons work **by letter**, as on the Switch: A is A, B is B. ZR / ZL are the triggers, R / L the bumpers, + is
-Start and − is Back. Up to four players: a pair of Joy-Con, single Joy-Con held sideways, Pro Controllers. **+** or **A**
-skips the walk-in before a match, on any controller.
+In the menus the face buttons work **by letter**, as on the Switch: A accepts, B goes back. In the match the **Classic**
+controls work **by place**, as on the Xbox 360 pad, and the game's own button prompts say so:
+
+| Button | Attack | Defence |
+| --- | --- | --- |
+| **B** (below) | Short pass | Contain |
+| **A** (right) | Shoot | Tackle |
+| **Y** (left) | Lob pass, cross | Sliding tackle |
+| **X** (above) | Through ball | Goalkeeper rush |
+
+ZR / ZL are the triggers, R / L the bumpers, + is Start and − is Back. Up to four players: a pair of Joy-Con, single Joy-Con
+held sideways, Pro Controllers. **+** or **A** skips the walk-in before a match, on any controller, once the teams are on
+screen; the short stadium film before it cannot be skipped with +.
 
 **L3 + R3** (both sticks pressed) opens the port's own menu: picture, frame rate, sound, unlocks, controllers, log.
 
@@ -66,7 +76,8 @@ Everything in the menu is saved in `brazuca.toml`. The ones worth knowing:
 | `wc14_audio_stereo` | The sound mixed in two channels from the start: less work, nearly the same sound. On by default (the menu's "Stereo sound mix"); off: the game's own six channels |
 | `wc14_unlock_...` | What the game keeps locked, one switch for each kind: the match phases of Kick Off (a final), classic kits, the World Teams, balls, campaigns, goal celebrations. Off by default; nothing is written in your save |
 | `log_level` | `"warn"` (default) writes only what goes wrong. `"info"` (**Log: Full** in the menu) writes everything a report needs |
-| `input_xbox_layout` | `true`: face buttons by position, as on the Xbox 360 pad |
+| `wc14_classic_switch` | On by default: the Classic controls by place in the match. `false`: by letter, as 1.0.0 had them |
+| `input_xbox_layout` | `true`: every face button by position, the menus too, as on the Xbox 360 pad |
 | `[input_p1]`, `[input_p2]` | Each player's buttons |
 
 ## Performance

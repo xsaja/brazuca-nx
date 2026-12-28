@@ -5,6 +5,7 @@ The game draws every prompt with the textures of data/ui/external/ion_sports07/p
 32 to 64 texels). Here each is taken from the user's own copy of the game, its Xbox parts are drawn over and what comes out is written
 as the DXT5 blocks that differ from the game's, so no picture of the game goes into the program:
   A B X Y     the same letters on a dark disc, without the Xbox colours
+              (and, for input_xbox_layout = true, the letter the Switch has at that place: A <-> B, X <-> Y)
   LB RB LT RT L R ZL ZR in the same yellow shapes; LS RS (the sticks) L R
   start back  + and -;  the guide button: the HOME house;  the d-pad's disc: a cross
   the pads of the side selection and the pictures of the pad: a Pro Controller (Kenney's CC0 one, and the logo-free view of the NX
@@ -284,16 +285,25 @@ def fnv(raw):  # the program makes the same one over the texture's 64-bit words
     return h
 
 
+def texture(g, big, entry):
+    d = unchunk_file(g.get(big)); return Texture(unchunk_file({n.strip('/'): d[a:a + s] for n, a, s in big_entries(b'BIG4' + d[4:])}[entry]))
+
+
+def changes(t, new):  # the blocks to write over the texture so that it shows `new`
+    before, after = np.asarray(t.image).astype(int), np.asarray(new).astype(int); enc = dxt5.encode(new); ch = []
+    for i, p in enumerate(t.place):
+        y, x = divmod(i, t.w // 4); a, b = before[y * 4:y * 4 + 4, x * 4:x * 4 + 4], after[y * 4:y * 4 + 4, x * 4:x * 4 + 4]
+        if np.abs(a - b).max() > 6 and enc[16 * i:16 * i + 16] != t.blocks[i]: ch.append((p, struct.unpack('>2Q', np.frombuffer(enc[16 * i:16 * i + 16], '<u2').astype('>u2').tobytes())))
+    return ch
+
+
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--game', required=True); ap.add_argument('--sheet'); ap.add_argument('--write', action='store_true'); o = ap.parse_args(); g = Game(o.game); seen = {}; pairs = []
+    ap = argparse.ArgumentParser(); ap.add_argument('--game', required=True); ap.add_argument('--sheet'); ap.add_argument('--write', action='store_true'); o = ap.parse_args(); g = Game(o.game); seen = {}; swapped = {}; pairs = []
     for (big, entry), draw in drawings().items():
-        d = unchunk_file(g.get(big)); e = {n.strip('/'): x for n, x in ((n, d[a:a + s]) for n, a, s in big_entries(b'BIG4' + d[4:]))}[entry]; t = Texture(unchunk_file(e)); h = fnv(t.raw); new = draw(t.image); pairs.append((big.split('/')[-1][:-4] + '/' + entry, t.image, new))
-        if h in seen: continue
-        before, after = np.asarray(t.image).astype(int), np.asarray(new).astype(int); enc = dxt5.encode(new); ch = []
-        for i, p in enumerate(t.place):
-            y, x = divmod(i, t.w // 4); a, b = before[y * 4:y * 4 + 4, x * 4:x * 4 + 4], after[y * 4:y * 4 + 4, x * 4:x * 4 + 4]
-            if np.abs(a - b).max() > 6 and enc[16 * i:16 * i + 16] != t.blocks[i]: ch.append((p, struct.unpack('>2Q', np.frombuffer(enc[16 * i:16 * i + 16], '<u2').astype('>u2').tobytes())))
-        seen[h] = (big.split('/')[-1] + ' ' + entry, t.size, ch)
+        t = texture(g, big, entry); h = fnv(t.raw); new = draw(t.image); pairs.append((big.split('/')[-1][:-4] + '/' + entry, t.image, new))
+        if h not in seen: seen[h] = (big.split('/')[-1] + ' ' + entry, t.size, changes(t, new))
+    for n, other in zip('abxy', 'bayx'):  # by position: the letter the Switch has where the Xbox has `n`
+        t = texture(g, P + n + '.big', '2'); new = face(texture(g, P + other + '.big', '2').image); pairs.append((n + ' by position', t.image, new)); swapped[fnv(t.raw)] = (n + '.big 2, by position', t.size, changes(t, new))
     if o.sheet:
         S_ = Image.new('RGBA', (8 * 172, 90 * 90), (90, 90, 110, 255)); d = ImageDraw.Draw(S_); x = y = 0
         for n, a, b in pairs:
@@ -307,11 +317,14 @@ def main():
     if o.write:
         with open(OUT, 'w', encoding='utf8', newline='\n') as f:
             f.write('// Made by tools/wc14_button_art.py: the blocks (DXT5, as the game keeps them) that turn its Xbox button pictures into a Switch\'s.\n// Credits and licences: app/nx_prompts/README.md.\n')
-            for k, (h, (n, size, ch)) in enumerate(sorted(seen.items())):
-                f.write('static constexpr Block kArt%d[] = {  // %s\n' % (k, n))
-                for i in range(0, len(ch), 3): f.write(' '.join('{%d,0x%X,0x%X},' % (p, a, b) for p, (a, b) in ch[i:i + 3]) + '\n')
+            for table, name, few in ((seen, 'kArt', 'kPictures'), (swapped, 'kPlace', 'kByPosition')):
+                for k, (h, (n, size, ch)) in enumerate(sorted(table.items())):
+                    f.write('static constexpr Block %s%d[] = {  // %s\n' % (name, k, n))
+                    for i in range(0, len(ch), 3): f.write(' '.join('{%d,0x%X,0x%X},' % (p, a, b) for p, (a, b) in ch[i:i + 3]) + '\n')
+                    f.write('};\n')
+                f.write('static constexpr Picture %s[] = {\n' % few)
+                for k, (h, (n, size, ch)) in enumerate(sorted(table.items())): f.write('    {0x%016XULL, %d, %s%d, %d},\n' % (h, size, name, k, len(ch)))
                 f.write('};\n')
-            f.write('static constexpr Picture kPictures[] = {\n'); [f.write('    {0x%016XULL, %d, kArt%d, %d},\n' % (h, size, k, len(ch))) for k, (h, (n, size, ch)) in enumerate(sorted(seen.items()))]; f.write('};\n')
             f.write('static constexpr uint64_t kSidesPad = 0x%016XULL;  // the chosen pad of the side selection\n' % next(h for h, v in seen.items() if v[0] == 'fifacontroller.big 4'))
 
 

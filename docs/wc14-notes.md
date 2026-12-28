@@ -1258,6 +1258,17 @@ slowness, and short cuts in the sound: 37 silent gaps (79 blocks) in 134 windows
   written into each texture as it is loaded (sub_836DB1E0). The table `app/src/wc14_button_art.inc` is made from the game's files, so it is not in
   git; without it the disc's pictures stay. A B X Y keep their letters, where the guide goes by position: the user's choice
   (`input_xbox_layout = false`, 2026-12-07), and the prompts say the letter that is pressed.
+- **Classic by place in the match** (1.0.1, 2026-12-27, asked for by two players of 1.0.0; `wc14_classic_switch`, wc14_classic_layout.cpp): the menus
+  stay by letter, and only the Classic layout changes: B passes, A shoots, Y crosses, X through ball, and defence likewise. A profile keeps seven
+  layouts of 21 words (action -> button) from +9200; sub_83068C10 hands them out and the prompts are asked for by action, so they follow. The
+  saved profile keeps the game's own table (sub_83072F78). With `input_xbox_layout = true` Classic is the game's and the A B X Y pictures go
+  by place. Played on the PC (`classic101`): the drills' texts, Basic Controls and the pad's screens (attack and defence) say the new buttons;
+  in the penalties drill B did nothing twice and A took the penalty; the menus kept A / B; the five profiles in the save hold the game's table.
+  Build 74 (1.0.1) on the console, 2026-12-27 21:28-21:30, a short match: the user says it works; no error in the log (`warn`, so the speed was
+  not measured).
+- **What can be skipped before a match** (same run, + once a second): the stadium film (VP6, 255 pictures, 8.5 s) played whole; then the loading
+  drill, which says PRESS START when the match is ready; the walk-in was cut within about 3 s of that press. Presses before the walk-in is in its
+  state 2 (sub_826DB938) are lost, as in the game.
 - **The console's controllers screen:** a row of the port's menu, "Controllers", and by itself the first time the side selection opens on a
   television or a table (`wc14_controllers_on_sides`). Not from L+R+ZR any more, which a match uses at once (`input_lr_zr_controllers`).
   The press that closes it does not reach the game.

@@ -577,6 +577,8 @@ If the XDK is known and the engine is close, the road to a first match should be
   controller part of the same profile.
 - Decide early whether buttons go **by letter or by position**, and make the on-screen buttons say the same. Here they go by letter
   and the game's button pictures are replaced while it runs (`wc14_switch_buttons`), from the player's own copy of the game.
+  Reading by letter suits the menus but not the match: players expect the pass below and the shot on the right, so only the Classic
+  layout is swapped (`wc14_classic_switch`), and the prompts follow because the game asks for them by action.
 - Skipping the walk-in only works once its scene is ready: a press too early is lost. It is the game's own behaviour.
 
 **Saves and downloads**

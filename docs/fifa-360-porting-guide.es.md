@@ -585,6 +585,8 @@ Direct3D.
   todos los mandos sean parte del mismo perfil.
 - Decide pronto si los botones van **por letra o por posición**, y que los botones en pantalla digan lo mismo. Aquí van por letra, y los
   dibujos de botones del juego se cambian en marcha (`wc14_switch_buttons`), a partir de la copia del juego de cada persona.
+  Leer por letra va bien en los menús pero no en el partido: se espera el pase abajo y el tiro a la derecha, así que solo se intercambia
+  la disposición Classic (`wc14_classic_switch`), y los dibujos la siguen porque el juego los pide por acción.
 - Saltar la entrada al campo solo funciona cuando la escena está lista: una pulsación demasiado pronto se pierde. El juego es así.
 
 **Partidas y descargas**

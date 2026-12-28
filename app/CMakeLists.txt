@@ -619,6 +619,7 @@ set(RENUT_SOURCES
     src/wc14_job_wake.cpp  # wc14-nx (2026-12-25): a job's end wakes who waits for it
     src/wc14_job_trace.cpp  # wc14-nx (2026-12-27): what a step is made of (the PC build's diagnostic)
     src/wc14_button_art.cpp  # wc14-nx (2026-12-27): the button pictures of a Switch controller
+    src/wc14_classic_layout.cpp  # wc14-nx (2026-12-27): the match's Classic buttons at their places on a Switch
     src/wc14_controllers.cpp  # wc14-nx (2026-12-27): when the console's controllers screen opens
     src/wc14_late_step.cpp  # wc14-nx (2026-12-25): the steps the input thread forgets
     src/wc14_core_balance.cpp  # wc14-nx (2026-12-26): part of the sound to core 3 while it has room
@@ -1834,7 +1835,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_TITLE}"  # set once, above
         AUTHOR "xsaja"  # wc14-nx; built on ChanseyIsTheBest's renut_nx_ultimate_base
-        VERSION "1.0.0"
+        VERSION "1.0.1"
         ${RENUT_ICON_ARG})
 endif()
 

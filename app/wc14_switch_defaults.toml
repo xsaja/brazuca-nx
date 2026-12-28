@@ -301,6 +301,8 @@ banjo_deko3d_command_stage_priority = 43
 banjo_deko3d_command_stage_poll_rest_us = 0
 thread_alertable_slice_ms = 50
 wc14_switch_buttons = true
+# The match's Classic layout by place: A shoots, B passes, X through ball, Y cross; the menus stay (A accepts). false: the 360's letters.
+wc14_classic_switch = true
 wc14_controllers_on_sides = false
 input_lr_zr_controllers = false
 # The console's own handheld profile with the memory at 1600 MHz: run 70, the match at 29.84 steps a second instead of 28.91.
