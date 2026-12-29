@@ -76,6 +76,7 @@ Everything in the menu is saved in `brazuca.toml`. The ones worth knowing:
 | `wc14_audio_stereo` | The sound mixed in two channels from the start: less work, nearly the same sound. On by default (the menu's "Stereo sound mix"); off: the game's own six channels |
 | `wc14_unlock_...` | What the game keeps locked, one switch for each kind: the match phases of Kick Off (a final), classic kits, the World Teams, balls, campaigns, goal celebrations. Off by default; nothing is written in your save |
 | `log_level` | `"warn"` (default) writes only what goes wrong. `"info"` (**Log: Full** in the menu) writes everything a report needs |
+| `cache_write_behind_mb` | The memory (32 MB) the replay recording goes through on its way to the SD card, so a slow card does not stop the match. `0`: straight to the card, as before 1.0.2 |
 | `wc14_classic_switch` | On by default: the Classic controls by place in the match. `false`: by letter, as 1.0.0 had them |
 | `input_xbox_layout` | `true`: every face button by position, the menus too, as on the Xbox 360 pad |
 | `[input_p1]`, `[input_p2]` | Each player's buttons |

@@ -9,6 +9,7 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <rex/filesystem/write_behind.h>
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/devices/host_path_entry.h>
 #include <rex/filesystem/devices/host_path_file.h>
@@ -759,6 +760,8 @@ X_STATUS HostPathFile::Flush() {
  * host handle is closed around the rename and reopened on the new path with the same access.
  */
 X_STATUS HostPathFile::Rename(const std::filesystem::path& file_path) {
+  if (file_handle_ && file_handle_->deferred())  // wc14-nx (2026-12-28)
+    RetireWriteBehind(static_cast<HostPathEntry*>(entry())->host_path(), /*keep=*/true);
 #if REX_PLATFORM_SWITCH
   if (file_handle_) {
     file_handle_.reset();
@@ -989,6 +992,12 @@ X_STATUS HostPathFile::WriteSync(std::span<const uint8_t> buffer, size_t byte_of
   window_bytes_ = 0;
 
   if (file_handle_->Write(byte_offset, buffer.data(), buffer.size(), out_bytes_written)) {
+    // wc14-nx (2026-12-28): in memory still, so the disk does not know the size (and asking it could wait for the card).
+    if (file_handle_->deferred()) {
+      if (entry_ && out_bytes_written)
+        static_cast<HostPathEntry*>(entry_)->RaiseSize(byte_offset + *out_bytes_written);
+      return X_STATUS_SUCCESS;
+    }
     // Port 894: only a write that passes the cached end asks the disk (the entry's own stat; a rewrite in place costs
     // nothing); no entry or no byte count, nothing.
     if (entry_ && out_bytes_written && REXCVAR_GET(host_file_size_update_on_write) &&

@@ -303,6 +303,8 @@ thread_alertable_slice_ms = 50
 wc14_switch_buttons = true
 # The match's Classic layout by place: A shoots, B passes, X through ball, Y cross; the menus stay (A accepts). false: the 360's letters.
 wc14_classic_switch = true
+# The game's replay recording goes to memory and a thread takes it to the SD, so a slow card does not stop the match. 0: off.
+cache_write_behind_mb = 32
 wc14_controllers_on_sides = false
 input_lr_zr_controllers = false
 # The console's own handheld profile with the memory at 1600 MHz: run 70, the match at 29.84 steps a second instead of 28.91.

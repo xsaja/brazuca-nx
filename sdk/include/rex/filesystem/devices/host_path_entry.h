@@ -104,6 +104,10 @@ class HostPathEntry : public Entry {
   std::unique_ptr<memory::MappedMemory> OpenMapped(memory::MappedMemory::Mode mode, size_t offset,
                                                    size_t length) override;
   void update() override;
+  // wc14-nx (2026-12-28): a write in memory (filesystem/write_behind.h) that ends past the known size.
+  void RaiseSize(size_t size) {
+    if (size > size_) size_ = size;
+  }
   bool SetAttributes(uint64_t attributes) override;
   // Port 548 (fnxf_xiii-2): the timestamps of an entry made from a quick listing, from the disk (once).
   void LoadTimes() override;

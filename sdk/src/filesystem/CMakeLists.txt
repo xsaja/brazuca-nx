@@ -22,6 +22,7 @@ add_library(rexfilesystem OBJECT
     opus_pcm.cpp
     read_filter.cpp   # port 630 (nier-nx): an app's filter of the game's file reads
     sfd_hevc.cpp      # rr6-nx (2026-11-21): NAME.hevc[.lz4b], the movies as H.265
+    write_behind.cpp  # wc14-nx (2026-12-28): the cache: drive written from memory by a thread
     xmo.cpp           # culdcept-nx (2026-11-20) / sasrt-nx (2026-11-21): NAME.xmo / NAME.xmop[.lz4b], XMA as Opus
 )
 add_library(rex::filesystem ALIAS rexfilesystem)

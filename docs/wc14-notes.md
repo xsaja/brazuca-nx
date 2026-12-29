@@ -1658,3 +1658,25 @@ Code generated with the options into app/generated_audit (app/audit_manifest.tom
   check on the regenerated code leaves only the setjmp sites (the generator's `env` snapshot of every register: stores
   of dead values) and 19 hand-overs of r11 into them, the same snapshot.
 - `elide_lr_stores` stays off (not audited).
+
+## The match stopped by the SD card (issue #1, 2026-12-28)
+
+A player with a nearly full U1/A1 card: the match froze 2 to 8 s about once a half; not with `wc14_cache_drive = false`. In their watchdog dumps the
+game's file thread (sub_824703C8) is inside NtWriteFile, in the file system's request, and Main waits for a job that waits for it.
+
+- **The writer:** the replay recorder (sub_82FA3E48's class) writes every frame of a match, about 15 KB, 440 KB/s, to `cache:\replay0.bin` (1 GB, made at the
+  start of the match by sub_8236A050) through a ring of 8 overlapped writes (sub_82F9FC30). NtWriteFile completes on the calling thread, so a card that
+  stops for about 0.3 s fills the ring. With no `cache:` the game takes its own path for a console without a hard disk (not compared by us).
+- **The fix** (`sdk/src/filesystem/write_behind.cpp`, `cache_write_behind_mb`, 32; 0 is the old way): files of `cache:` are written in memory and a thread
+  takes them to the SD in blocks of 256 KB (one write instead of about 17). 32 MB are about 70 s of a stopped card. Reads see what is still in memory. If the SD
+  refuses a block (full), the file goes back to direct writes and the game meets the error itself.
+- **To see it:** `[cache] SLOW: the SD took N ms ... the game went on (it has waited N times)`, in the log at `warn`; slow writes of any other file are now
+  `[io] SLOW: write ...`. `cache_write_test_stall_ms = 3000` makes the card stop 3 s every 20 s, on any console, with or without the fix.
+- **Checked:** `tools/write_behind_test.sh` (a fake card: stops, random writes and reads against a plain copy, a full card, reopening), and PC matches with the
+  stall: without the fix a write holds the game 3 s; with it, a whole half with a goal, 189 MB in 739 writes
+  and 24 stops of 3 s: no wait, no error. The game never read the file there (instant replay, goal, half time): what reads it, perhaps the highlights at the end of
+  the match, was not seen, so reads are checked by the test alone. The PC's emulated picture of matches is broken with and without this.
+- **Not covered:** a card that stops while the game *reads* its own data still stops it.
+- **On the console** (build 75, 2026-12-29, the user's own card made to stop 3 s every 20 s): a whole match and more, 394 MB in 1541 writes, 45 stops, the
+  game waited 0 times, no error; 29.95 steps/s (29.93 in the 10 s windows with a stop, 29.96 in the others); no frame over 219 ms. Here the game did read the
+  file, after the match: 8 reads from the SD, 2 from memory.

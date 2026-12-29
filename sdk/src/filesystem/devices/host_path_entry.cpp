@@ -24,6 +24,7 @@
 #include <rex/filesystem/lz4_blocks.h>
 #include <rex/filesystem/opus_pcm.h>
 #include <rex/filesystem/sfd_hevc.h>
+#include <rex/filesystem/write_behind.h>  // wc14-nx (2026-12-28)
 #include <rex/filesystem/xmo.h>  // culdcept-nx / sasrt-nx (2026-11-21)
 #include <rex/logging.h>
 #include <rex/math.h>
@@ -458,6 +459,7 @@ X_STATUS HostPathEntry::Open(uint32_t desired_access, File** out_file) {
       return X_STATUS_NO_SUCH_FILE;
     }
   }
+  if (!is_read_only()) file_handle = WrapWriteBehind(host_path_, std::move(file_handle));  // the cache: drive's files
   *out_file = new HostPathFile(desired_access, this, std::move(file_handle));
   return X_STATUS_SUCCESS;
 }
@@ -474,6 +476,7 @@ bool HostPathEntry::Truncate() {
   if (is_read_only() || (attributes_ & kFileAttributeDirectory)) {
     return false;
   }
+  DiscardWriteBehind(host_path_);
 #if REX_PLATFORM_SWITCH
   // Port 203 (sims3-nx's): a file that is already open is truncated through its one Horizon handle.
   if (rex::filesystem::TruncateOpenFile(host_path_)) {
@@ -536,6 +539,7 @@ bool HostPathEntry::DeleteEntryInternal(Entry* entry) {
     }
   } else {
     // Delete file.
+    RetireWriteBehind(full_path, /*keep=*/false);
     if (std::filesystem::is_directory(full_path, ec) || !std::filesystem::remove(full_path, ec)) {
       return false;
     }

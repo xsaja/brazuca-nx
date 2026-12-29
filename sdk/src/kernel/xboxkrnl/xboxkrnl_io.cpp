@@ -443,6 +443,14 @@ inline void NoteOpening(uint64_t us, bool ok, const std::string_view path) {
   }
 }
 
+// wc14-nx (2026-12-28, issue #1): the slow writes too; without them a match stopped by the card left no line.
+inline void NoteWrite(uint64_t us, uint32_t bytes, const std::string_view path) {
+  const int32_t warning_ms = REXCVAR_GET(masseffect_io_warning_ms);
+  if (warning_ms > 0 && us >= static_cast<uint64_t>(warning_ms) * 1000ull &&
+      g_io_warnings.fetch_add(1, std::memory_order_relaxed) < 300)
+    REXKRNL_WARN("[io] SLOW: write of {} bytes to '{}' took {:.1f} ms", bytes, path, us / 1000.0);
+}
+
 inline void NoteRead(uint64_t us, uint32_t bytes, const std::string_view path,
                           uint64_t displacement) {
   if (path.size() > 4 && (path.ends_with(".big") || path.ends_with(".BIG")) && Wc14IoLogOn())
@@ -1233,9 +1241,13 @@ u32 NtWriteFile_entry(u32 file_handle, u32 event_handle, u32 apc_routine, mapped
     if (true || file->is_synchronous()) {
       // Synchronous request.
       uint32_t bytes_written = 0;
+      const auto write_start = std::chrono::steady_clock::now();
       result = file->Write(buffer.guest_address(), buffer_length,
                            byte_offset_ptr ? static_cast<uint64_t>(*byte_offset_ptr) : -1,
                            &bytes_written, apc_context.guest_address());
+      NoteWrite(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() -
+                                                                              write_start).count()),
+                buffer_length, file->path());
 
       if (io_status_block) {
         io_status_block->status = result;

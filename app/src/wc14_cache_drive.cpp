@@ -14,6 +14,7 @@
 #include <rex/cvar.h>
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/vfs.h>
+#include <rex/filesystem/write_behind.h>
 #include <rex/logging.h>
 #include <rex/runtime.h>
 
@@ -40,6 +41,8 @@ void MountCacheDrive(rex::Runtime* runtime) {
     REXLOG_WARN("wc14_cache_drive: cannot mount {}; cache: stays without a device", host.string());
     return;
   }
+  // wc14-nx (2026-12-28, issue #1): the replay recording must not wait for the SD (cache_write_behind_mb).
+  rex::filesystem::SetWriteBehindRoot(host);
   runtime->file_system()->RegisterSymbolicLink("cache:", kMount);
   REXLOG_INFO("wc14_cache_drive: cache: is {}", host.string());
 }

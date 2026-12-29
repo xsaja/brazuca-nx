@@ -104,6 +104,10 @@ class FileHandle {
   // Flushes any pending write buffers to the underlying filesystem.
   virtual void Flush() = 0;
 
+  // wc14-nx (2026-12-28): a write returns before the disk has it (filesystem/write_behind.h), so the file's size on the
+  // disk says nothing about what was written.
+  virtual bool deferred() const { return false; }
+
  protected:
   explicit FileHandle(const std::filesystem::path& path) : path_(path) {}
 

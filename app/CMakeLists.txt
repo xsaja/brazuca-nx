@@ -1835,7 +1835,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_TITLE}"  # set once, above
         AUTHOR "xsaja"  # wc14-nx; built on ChanseyIsTheBest's renut_nx_ultimate_base
-        VERSION "1.0.1"
+        VERSION "1.0.2"
         ${RENUT_ICON_ARG})
 endif()
 
