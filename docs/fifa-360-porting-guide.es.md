@@ -495,6 +495,32 @@ en la sesión 67 y no en otras que tenían casi los mismos.
 **Antes de la primera sesión larga, enciende un vigilante.** `banjo_stall_watch_seconds = 8` escribe dónde está cada hilo cuando deja de
 haber cuadros. Nuestro primer cuelgue ocurrió con él apagado, y durante un día lo explicamos mal. El segundo se resolvió en una noche.
 
+### El partido que se congela por la microSD
+
+A un jugador se le congelaba el partido de 2 a 8 segundos, más o menos una vez por tiempo; a nosotros nunca, porque nuestra tarjeta es más
+rápida y tiene espacio. Los jugadores tienen tarjetas de todo tipo, así que este fallo te llegará por un reporte y no por tus pruebas.
+
+**Por qué.** El juego graba cada cuadro del partido para sus repeticiones en `cache:\replay0.bin`. No espera a cada escritura, pero solo
+mantiene **8** en marcha (`sub_82F9FC30`): con el disco duro de la Xbox 360 sobraba. El SDK completa cada escritura en el mismo hilo que la
+pide, así que una tarjeta que deja de responder unos 0,3 s llena esas 8, y el partido espera a la tarjeta **[consola]**.
+
+**Cómo reconocerlo.** En las pilas del vigilante, el hilo de archivos del juego está dentro de `NtWriteFile` y el hilo principal espera una
+tarea que lo espera a él. Con `wc14_cache_drive = false` desaparece: el juego tiene su propio modo para una consola sin disco duro. No hemos
+comparado sus repeticiones, así que lo usamos para diagnosticar y no como arreglo. Registra también las *escrituras* lentas: nosotros solo
+registrábamos las lecturas, así que no se veía nada.
+
+**El arreglo.** Los archivos de `cache:` se escriben en memoria, y un hilo los lleva a la tarjeta en bloques de 256 KB
+([write_behind.cpp](../sdk/src/filesystem/write_behind.cpp), `cache_write_behind_mb`):
+
+- Basta con memoria para 32 MB: unos 70 segundos de tarjeta parada. Un partido entero son 394 MB, demasiado para tenerlo en memoria.
+- Una lectura debe ver lo que aún no está en la tarjeta, en el orden en que se escribió.
+- Si la tarjeta rechaza un bloque (está llena), vuelve a la escritura directa, para que el propio juego vea el error.
+- Solo para datos que se pueden perder al apagar. **Nunca para las partidas guardadas.**
+
+**Pruébalo sin una tarjeta mala.** `cache_write_test_stall_ms = 3000` hace que cualquier tarjeta se pare 3 segundos cada 20. Con la nuestra, en
+un partido entero: 45 paradas, el juego esperó 0 veces, 29,95 pasos/s **[consola]**. Una tarjeta que se para mientras el juego *lee* sus
+propios archivos todavía puede causar un tirón.
+
 ---
 
 ## 10. Lo que no funcionó
@@ -557,6 +583,7 @@ código de tareas.
 | Un bloque del sonido del juego (`sub_83930700`) | Se llama 187,5 veces por segundo en su propio hilo |
 | La espera de la biblioteca de tareas (`sub_823FE2A0`) | Donde coinciden los trabajadores y el hilo principal en las pilas del perfilador |
 | La espera de la repetición (`sub_825A0210`) | Espera una tarea llamada `ReplayDeltaCompress` |
+| Las escrituras de la repetición (`sub_82F9FC30`) | Una rueda de 8 escrituras en marcha hacia el archivo de `cache:` |
 
 ### El primer día con otro FIFA
 
@@ -565,7 +592,7 @@ código de tareas.
 - [ ] Versión del XDK, y si se conoce la organización de su dispositivo.
 - [ ] Módulos aparte (`.xex.dll`).
 - [ ] Dónde están los shaders y cuántos son.
-- [ ] ¿Usa `cache:`? ¿Qué tamaño de archivo crea?
+- [ ] ¿Usa `cache:`? ¿Qué tamaño de archivo crea, y escribe ahí durante el partido (sección 9)?
 - [ ] Sus archivos de ajustes: `AI_RUN_AT_30HZ`, su MSAA, su intervalo de presentación.
 - [ ] Formatos de vídeo y sonido.
 - [ ] ¿Hay otro port del mismo motor que leer antes?
@@ -654,6 +681,8 @@ suyas. Pide una copia que sea de quien juega.
 | `ssasr_oob_triangles` | false | 4 |
 | `wc14_resolve_writeback`, `wc14_resolve_readback_sizes` | encendido, `1024x1024,256x256` | 4 |
 | `banjo_stall_watch_seconds` | 8 | 9 |
+| `wc14_cache_drive`, `cache_write_behind_mb` | true, 32 | 9 |
+| `cache_write_test_stall_ms` | 0 (solo para pruebas) | 9 |
 | `xam_all_users_signed_in` | true | 12 |
 
 ### B. Herramientas que conviene conocer
@@ -669,6 +698,7 @@ suyas. Pide una copia que sea de quien juega.
 | `tools/hooks_bypassed.py`, `tools/direct_calls_late.py` | llamadas que se saltan un enganche o una copia |
 | `tools/match_natives.py`, `tools/audio_natives.py` | poner las nativas en su lugar |
 | `tools/pgo_profile_check.py`, `tools/pgo_port.py` | conservar un perfil |
+| `tools/write_behind_test.sh` | probar las escrituras a `cache:` contra una tarjeta que se para |
 
 ### C. Palabras
 

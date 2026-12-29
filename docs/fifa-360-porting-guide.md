@@ -490,6 +490,31 @@ them in session 67 and not in others that had nearly as many.
 **Before the first long session, turn a watchdog on.** `banjo_stall_watch_seconds = 8` writes where every thread is when no frame
 comes. Our first hang happened with it off, and we explained it wrongly for a day. The second one was solved in an evening.
 
+### The match that freezes for the SD card
+
+A player's match froze for 2 to 8 seconds about once a half; ours never did, because our card is faster and has room. Players have every
+kind of card, so expect this one from a report and not from your own tests.
+
+**Why.** The game records every frame of a match for its replays in `cache:\replay0.bin`. It does not wait for each write, but it keeps
+only **8** in flight (`sub_82F9FC30`): on the Xbox 360's hard disk that was plenty. The SDK completes a write on the thread that asks for
+it, so a card that stops answering for about 0.3 s fills those 8, and the match waits for the card **[console]**.
+
+**How to recognise it.** In the watchdog's stacks, the game's file thread is inside `NtWriteFile` and the main thread waits for a job that
+waits for it. With `wc14_cache_drive = false` the freezes go: the game has its own way for a console without a hard disk. We have not
+compared its replays, so we use it to diagnose and not as the fix. Log slow *writes* too: we only logged slow reads, so nothing showed.
+
+**The fix.** The files of `cache:` are written in memory, and a thread takes them to the card in blocks of 256 KB
+([write_behind.cpp](../sdk/src/filesystem/write_behind.cpp), `cache_write_behind_mb`):
+
+- Memory for 32 MB is enough: about 70 seconds of a stopped card. A whole match is 394 MB, too much to keep in memory.
+- A read must see what is not on the card yet, in the order it was written.
+- If the card refuses a block (it is full), go back to direct writes, so the game sees the error itself.
+- Only for data that may be lost at power off. **Never for saves.**
+
+**Test it without a bad card.** `cache_write_test_stall_ms = 3000` makes any card stop for 3 seconds every 20. With our own card, over a whole
+match: 45 stops, the game waited 0 times, 29.95 steps/s **[console]**. A card that stops while the game *reads* its own files can still
+cause a hitch.
+
 ---
 
 ## 10. What did not work
@@ -550,6 +575,7 @@ months before this game), the more should match **[likely]**. Older ones may hav
 | A block of the game's sound (`sub_83930700`) | Called 187.5 times a second on its own thread |
 | The job library's wait (`sub_823FE2A0`) | Where the workers and the main thread meet in the profiler's stacks |
 | The replay's wait (`sub_825A0210`) | Waits for a job called `ReplayDeltaCompress` |
+| The replay's writes (`sub_82F9FC30`) | A ring of 8 overlapped writes to the file in `cache:` |
 
 ### The first day with a new FIFA
 
@@ -558,7 +584,7 @@ months before this game), the more should match **[likely]**. Older ones may hav
 - [ ] XDK version, and whether its device layout is known.
 - [ ] Extra modules (`.xex.dll`).
 - [ ] Where the shaders are, and how many.
-- [ ] Does it use `cache:`? How big a file does it make?
+- [ ] Does it use `cache:`? How big a file does it make, and does it write there during a match (section 9)?
 - [ ] Its settings files: `AI_RUN_AT_30HZ`, its MSAA, its presentation interval.
 - [ ] Movie and sound formats.
 - [ ] Is there another port on the same engine to read first?
@@ -644,6 +670,8 @@ owns.
 | `ssasr_oob_triangles` | false | 4 |
 | `wc14_resolve_writeback`, `wc14_resolve_readback_sizes` | on, `1024x1024,256x256` | 4 |
 | `banjo_stall_watch_seconds` | 8 | 9 |
+| `wc14_cache_drive`, `cache_write_behind_mb` | true, 32 | 9 |
+| `cache_write_test_stall_ms` | 0 (only for tests) | 9 |
 | `xam_all_users_signed_in` | true | 12 |
 
 ### B. Tools worth knowing
@@ -659,6 +687,7 @@ owns.
 | `tools/hooks_bypassed.py`, `tools/direct_calls_late.py` | calls that miss a hook or a copy |
 | `tools/match_natives.py`, `tools/audio_natives.py` | putting natives in place |
 | `tools/pgo_profile_check.py`, `tools/pgo_port.py` | keeping a profile |
+| `tools/write_behind_test.sh` | testing the writes to `cache:` against a card that stops |
 
 ### C. Words
 
